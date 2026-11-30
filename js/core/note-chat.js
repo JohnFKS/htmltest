@@ -7,12 +7,15 @@ window.NoteChat = (() => {
   const AUTO_COMPACT_AT = 8;   // 未压缩旧消息达到该数量时自动生成摘要
 
   // 只有明确要求“改动内容”时才让模型进入工具循环；普通解释/总结/举例一律走纯文本回答
-  const TOOL_INTENT_RE = /(编辑|修改|改写|替换|追加|插入到|插入|删除|删掉|移除|创建|新建|生成题库|生成笔记|整理成|做成|导出成|重命名|改名为|改标题|高亮|标红|标黄|着色|上色|格式化|排版|写入|写进|加入|存为|保存为|新增|填到|复制到)/i;
+  const TOOL_INTENT_RE = /(编辑|修改|改写|替换|追加|插入到|插入|删除|删掉|移除|创建|新建|生成题库|生成笔记|整理成|做成|导出成|重命名|改名为|改标题|高亮|标红|标黄|着色|上色|格式化|排版|写入|写进|加入|存为|保存为|新增|填到|复制到|文件夹|收纳|归类|分组|分类|整理|挪到|移到|移动到|移入|放到|放进|收拾)/i;
   const wantsToolCall = (question = '', selection = '') => TOOL_INTENT_RE.test(`${question} ${selection}`);
+  // 文件夹整理不依赖当前是否打开笔记：全局摘要已包含笔记/题库/卡片的 ID 与所在文件夹
+  const FOLDER_INTENT_RE = /(文件夹|收纳|归类|分组|分类|整理|挪到|移到|移动到|移入|放到|放进|收拾)/;
   const TOOL_LABELS = {
     edit_note: '编辑笔记', search_content: '搜索内容', read_content: '读取内容',
     create_note: '新建笔记', create_card: '新建卡片', create_bank: '新建题库',
     update_content: '更新内容', delete_content: '删除内容',
+    manage_folders: '文件夹管理', assign_folder: '移动到文件夹',
   };
   const parseToolArgs = raw => {
     if (raw && typeof raw === 'object') return raw;
@@ -376,7 +379,7 @@ window.NoteChat = (() => {
       }
       else if (op.dataset.act === 'agent') {
         w.agentMode = !w.agentMode;
-        UI.toast(w.agentMode ? '编辑模式已开启：可直接让 AI 改笔记，每项编辑会先征得你确认' : '已退出编辑模式', w.agentMode ? 'success' : 'info');
+        UI.toast(w.agentMode ? '编辑模式已开启：可让 AI 改笔记、整理文件夹，每项操作会先征得你确认' : '已退出编辑模式', w.agentMode ? 'success' : 'info');
         renderAll(w);
       }
       else if (op.dataset.act === 'compact') compactNow(active(w), {}, w);
@@ -559,7 +562,7 @@ window.NoteChat = (() => {
     w.els.sub.textContent = status;
     w.el.classList.toggle('is-working', w.pending || w.compacting);
     w.els.agent?.classList.toggle('on', w.agentMode);
-    if (w.els.agent) w.els.agent.title = w.agentMode ? '编辑模式已开启：点击关闭' : '编辑模式：允许 AI 直接改笔记（逐项确认）';
+    if (w.els.agent) w.els.agent.title = w.agentMode ? '编辑模式已开启：点击关闭' : '编辑模式：允许 AI 改笔记与整理文件夹（逐项确认）';
   }
 
   function renderMemory(w) {
@@ -745,8 +748,10 @@ window.NoteChat = (() => {
     };
     try {
       const note = noteOf(s);
-      // 编辑模式在任意视图生效；但仍需本轮问题确实包含“改动内容”的意图，避免简单问答误入工具循环
-      const useAgent = agentMode && Store.aiLive() && !!note && wantsToolCall(question, selection);
+      // 编辑模式在任意视图生效；仍需本轮问题确实包含“改动内容”的意图。
+      // 整理文件夹时无需打开笔记（面向全部笔记/题库/卡片），其余编辑仍需当前笔记作为上下文。
+      const folderTask = FOLDER_INTENT_RE.test(question);
+      const useAgent = agentMode && Store.aiLive() && (!!note || folderTask) && wantsToolCall(question, selection);
       // @ 引用与全局检索：refsText 携带引用全文，digest 让模型知道全局有什么，onRead 供 search/read 工具
       const refs = opts.refs || [];
       const refsText = refs.map(r => NoteRefs.resolve(r).text).join('\n\n');

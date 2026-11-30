@@ -16,6 +16,13 @@ window.NoteRefs = (() => {
   const txt = v => U.stripHtml(U.asText(v || '')).replace(/\s+/g, ' ').trim();
   const short = (s, n = 90) => { const t = txt(s); return t.length > n ? t.slice(0, n) + '…' : t; };
 
+  // 条目所在文件夹路径（仅 note/bank/card 三类支持文件夹；供摘要与搜索结果标注）
+  function folderTag(kind, item) {
+    if (!item?.folderId || !window.Folders || !Folders.SCOPES?.[kind]) return '';
+    const p = Folders.pathOf(item.folderId);
+    return p ? `〔文件夹：${p}〕` : '';
+  }
+
   // 每条引用的显示标题与摘要（用于 @ 菜单、消息 chip、全局摘要）
   function metaOf(kind, item) {
     if (!item) return null;
@@ -105,7 +112,7 @@ window.NoteRefs = (() => {
       if (!items.length) continue;
       const lines = items.slice(0, limitPerKind).map(it => {
         const m = metaOf(kind, it);
-        return `- @${kind}:${it.id} ${m.title}${m.desc ? ' — ' + short(m.desc, 60) : ''}`;
+        return `- @${kind}:${it.id} ${m.title}${folderTag(kind, it)}${m.desc ? ' — ' + short(m.desc, 60) : ''}`;
       });
       if (items.length > limitPerKind) lines.push(`- …另有 ${items.length - limitPerKind} 条，可用工具按 ID 读取或搜索`);
       parts.push(`【${cfg.label} · ${items.length} 条】\n${lines.join('\n')}`);
@@ -113,12 +120,16 @@ window.NoteRefs = (() => {
     return parts.join('\n\n') || '（当前知识库为空）';
   }
 
-  // 按关键词在全部内容中搜索，返回可引用条目（供 AI 工具 search_content 使用）
+  // 按关键词在全部内容中搜索，返回可引用条目（供 AI 工具 search_content 使用；带文件夹标注）
   function search(query, limit = 8) {
     const q = txt(query).toLowerCase();
     if (!q) return [];
     return all().filter(r => (r.title + ' ' + r.desc).toLowerCase().includes(q)).slice(0, limit)
-      .map(r => ({ kind: r.kind, id: r.id, title: r.title, desc: r.desc }));
+      .map(r => {
+        const item = find(r.kind, r.id);
+        const tag = item ? folderTag(r.kind, item) : '';
+        return { kind: r.kind, id: r.id, title: r.title, desc: r.desc, ...(tag ? { folder: tag.replace(/^〔文件夹：|〕$/g, '') } : {}) };
+      });
   }
 
   // 消息 chip 点击：切到对应视图并尽量定位到条目

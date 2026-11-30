@@ -112,7 +112,7 @@ test('provider：edit_note 工具定义包含 6 种受控操作（源码契约�
 test('NoteChat：简单提问不进工具循环，工具结果折叠展示（源码契约）', () => {
   const src = readFileSync(path.join(ROOT, 'js/core/note-chat.js'), 'utf8');
   assert.match(src, /const wantsToolCall/, '应有显式操作意图判断');
-  assert.match(src, /agentMode && Store\.aiLive\(\) && !!note && wantsToolCall/, '编辑模式也需意图识别');
+  assert.match(src, /const useAgent = agentMode && Store\.aiLive\(\) && \(!!note \|\| folderTask\) && wantsToolCall/, '编辑模式也需意图识别，文件夹整理不依赖当前笔记');
   assert.match(src, /toolLogHtml\(m\.edits, m\.editSummary/, '工具日志应折叠展示');
   assert.ok(!src.includes('chat-edit-log'), '不应再逐条平铺“✓ 编辑”');
   assert.match(src, /chat-error-hint/, '上游 404/400 应给出可操作提示');
@@ -232,9 +232,10 @@ test('provider：对话请求显式携带输出上限，防止配置过小导致
   assert.match(src, /max_tokens: chatMaxTokens\(\)/, '对话与工具循环请求都应携带 max_tokens');
 });
 
-test('note-chat：编辑模式不再要求处于笔记页，普通模式仍禁用编辑', () => {
+test('note-chat：编辑模式不再要求处于笔记页，文件夹整理可不依赖当前笔记', () => {
   const src = readFileSync(path.join(ROOT, 'js/core/note-chat.js'), 'utf8');
-  assert.match(src, /const useAgent = agentMode && Store\.aiLive\(\) && !!note && wantsToolCall/, '编辑模式应在任意视图生效，但需明确改动意图');
+  assert.match(src, /const useAgent = agentMode && Store\.aiLive\(\) && \(!!note \|\| folderTask\) && wantsToolCall/, '编辑模式应在任意视图生效，但需明确改动意图');
+  assert.match(src, /const FOLDER_INTENT_RE = \/\(文件夹\|收纳\|归类/, '文件夹整理意图应单独识别');
   assert.match(src, /return \{ anchor: s\.context\.anchor, selection: s\.context\.selection \|\| '' \}/, 'getAnchor 应同时返回选中文本供漂移校验');
 });
 
@@ -612,4 +613,77 @@ test('题库管理：完整内容可编辑、源文件保留、复用笔记工�
   assert.equal(parsed[0].id, 'q_old', '回写应保留原题目 ID');
   assert.equal(parsed[0].type, 'judge', '回写应保留原题型');
   assert.equal(parsed[0].answer, 'A');
+});
+
+test('文件夹：三类内容目录树 CRUD、移动校验与删除保留内容', () => {
+  const prev = { U: globalThis.U, Store: globalThis.Store, Icon: globalThis.Icon, UI: globalThis.UI };
+  const db = { folders: [], notes: [], banks: [], cards: [] };
+  let seq = 0;
+  globalThis.U = { ...prev.U, uid: p => `${p}-${++seq}`, now: () => '2026-01-01T00:00:00Z' };
+  globalThis.Store = {
+    coll(name) { return db[name] ||= []; },
+    insert(name, obj) { this.coll(name).unshift(obj); return obj; },
+    update(name, id, patch) { const it = this.coll(name).find(x => x.id === id); if (it) Object.assign(it, patch); return it; },
+    remove(name, id) { const c = this.coll(name); const i = c.findIndex(x => x.id === id); if (i >= 0) c.splice(i, 1); },
+    find(name, id) { return this.coll(name).find(x => x.id === id); },
+  };
+  globalThis.Icon = { svg: (name, size) => `<svg data-icon="${name}" width="${size}"></svg>` };
+  globalThis.UI = {
+    prompt: async () => null, confirm: async () => true, toast: () => {},
+    modal: () => ({ bodyEl: { querySelector: () => ({ addEventListener() {} }), querySelectorAll: () => [] } }),
+  };
+  load('js/core/folders.js');
+  const F = globalThis.Folders;
+  try {
+    const a = F.create('note', '数学');
+    const b = F.create('note', '高考', a.id);
+    const c = F.create('note', '错题', b.id);
+    assert.equal(F.flat('note').map(x => x.f.name).join('/'), '数学/高考/错题', '树应按层级扁平化');
+    assert.equal(F.pathOf(c.id), '数学 / 高考 / 错题');
+    assert.equal(F.move(a.id, a.id).ok, false, '不能移进自己');
+    assert.equal(F.move(a.id, c.id).ok, false, '不能移进子孙');
+    assert.equal(F.move(c.id, F.create('bank', '题库目录').id).ok, false, '不能跨类型移动');
+    Store.insert('notes', { id: 'n1', title: '笔记一', folderId: c.id });
+    assert.equal(F.countItems('note', c.id), 1);
+    F.rename(c.id, '易错题');
+    assert.equal(F.nameOf(c.id), '易错题');
+    F.remove(b.id);
+    assert.equal(F.ofId(b.id), null);
+    assert.equal(F.flat('note').length, 2);
+    assert.equal(Store.find('notes', 'n1').folderId, c.id, '删除文件夹不得删除其中内容');
+    const html = F.treeHtml('note', null, { newFolder: true });
+    for (const attr of ['data-fadd', 'data-fmove', 'data-frename', 'data-fdel', 'data-fnew']) {
+      assert.ok(html.includes(attr), `文件夹树缺少 ${attr} 操作`);
+    }
+  } finally {
+    Object.assign(globalThis, prev);
+  }
+});
+
+test('文件夹：三视图挂载、AI 工具定义与确认后创建（源码契约）', () => {
+  for (const [rel, scope] of [['js/views/notes.js', 'note'], ['js/views/quiz.js', 'bank'], ['js/views/review.js', 'card']]) {
+    const src = readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.ok(src.includes(`Folders.treeHtml('${scope}'`), `${rel} 应渲染 ${scope} 文件夹树`);
+    assert.ok(src.includes('Folders.bind('), `${rel} 应绑定文件夹增删改`);
+    assert.ok(src.includes('Folders.pickModal('), `${rel} 应支持移动内容到文件夹`);
+  }
+  const provider = readFileSync(path.join(ROOT, 'js/ai/provider.js'), 'utf8');
+  for (const tool of ['manage_folders', 'assign_folder']) assert.ok(provider.includes(`name: '${tool}'`), `AI 缺少 ${tool} 工具`);
+  const ask = readFileSync(path.join(ROOT, 'js/core/rich-ask.js'), 'utf8');
+  assert.match(ask, /commitFolder/, '新建文件夹应延迟到用户确认之后');
+  assert.match(ask, /needsCreate/, '应区分待创建与已存在的文件夹');
+  assert.match(ask, /action === 'list'/, 'manage_folders 应支持查询');
+  assert.match(ask, /action === 'delete'/, 'manage_folders 应支持删除');
+  const prompts = readFileSync(path.join(ROOT, 'js/ai/prompts.js'), 'utf8');
+  assert.ok(prompts.includes('manage_folders') && prompts.includes('assign_folder'), '提示词应引导 AI 使用文件夹工具');
+  const server = readFileSync(path.join(ROOT, 'server.py'), 'utf8');
+  assert.ok(server.includes('"folders": []'), '服务端默认数据应包含 folders 集合');
+  assert.ok(readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes('/js/core/folders.js'), '页面应加载文件夹模块');
+});
+
+test('题库：空文件夹不再导致读取空题库崩溃（源码契约）', () => {
+  const src = readFileSync(path.join(ROOT, 'js/views/quiz.js'), 'utf8');
+  assert.match(src, /const bank = folderBanks\.find\(b => b\.id === st\.bankId\) \|\| folderBanks\[0\] \|\| null/);
+  assert.match(src, /if \(!bank\) \{[\s\S]{0,400}该文件夹暂无题库/);
+  assert.match(src, /if \(bank\) \{[\s\S]{0,3000}this\.renderQuestion\(/);
 });

@@ -373,6 +373,8 @@ window.AI = (() => {
           properties: {
             title: { type: 'string', description: '新笔记标题（≤80 字）' },
             html: { type: 'string', description: '笔记正文（受控 HTML，规则同 edit_note 的 html）' },
+            folderId: { type: 'string', description: '可选：目标文件夹 ID（来自【全局内容摘要】或 manage_folders 的 list 结果）；不传则放入根目录（未分类）' },
+            folderName: { type: 'string', description: '可选：直接给文件夹名；该名的文件夹不存在时会自动新建（按主题归类时推荐）' },
             reason: { type: 'string', description: '一句话说明为什么创建' },
           },
           required: ['title', 'html', 'reason'],
@@ -390,6 +392,8 @@ window.AI = (() => {
             front: { type: 'string', description: '卡片正面（问题），≤200 字' },
             back: { type: 'string', description: '卡片背面（答案），≤500 字' },
             tags: { type: 'array', items: { type: 'string' }, description: '可选：标签数组' },
+            folderId: { type: 'string', description: '可选：卡片文件夹 ID；不传则放入根目录' },
+            folderName: { type: 'string', description: '可选：直接给文件夹名，不存在则自动新建' },
             reason: { type: 'string', description: '一句话说明为什么创建' },
           },
           required: ['front', 'back', 'reason'],
@@ -418,6 +422,8 @@ window.AI = (() => {
                 required: ['stem', 'answer'],
               },
             },
+            folderId: { type: 'string', description: '可选：题库文件夹 ID；不传则放入根目录' },
+            folderName: { type: 'string', description: '可选：直接给文件夹名，不存在则自动新建' },
             reason: { type: 'string', description: '一句话说明为什么创建' },
           },
           required: ['name', 'reason'],
@@ -454,6 +460,43 @@ window.AI = (() => {
             reason: { type: 'string', description: '一句话说明为什么删除' },
           },
           required: ['kind', 'id', 'reason'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'manage_folders',
+        description: '文件夹增删改查：为笔记/题库/复习卡片管理文件夹目录树（三类文件夹相互独立）。学生要求"建个文件夹/整理目录/归类/重命名文件夹/删掉空文件夹"等时调用；整理内容前可先 action=list 查看现有文件夹与 ID。',
+        parameters: {
+          type: 'object',
+          properties: {
+            action: { type: 'string', enum: ['list', 'create', 'rename', 'move', 'delete'], description: 'list=列出该类型全部文件夹（含 ID 与数量）；create=新建；rename=重命名；move=移动到其他父文件夹；delete=删除文件夹（其中内容自动移到上一级，不会丢内容）' },
+            scope: { type: 'string', enum: ['note', 'bank', 'card'], description: '文件夹所属内容类型：note=笔记、bank=题库、card=复习卡片' },
+            id: { type: 'string', description: 'rename/move/delete 时必填：目标文件夹 ID（来自 list 或全局摘要）' },
+            name: { type: 'string', description: 'create/rename 时：文件夹名（≤30 字）' },
+            parentId: { type: 'string', nullable: true, description: 'create/move 时可选：父文件夹 ID；不传或 null 表示根目录' },
+            reason: { type: 'string', description: '一句话说明为什么做这个操作' },
+          },
+          required: ['action', 'scope', 'reason'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'assign_folder',
+        description: '把一批笔记/题库/复习卡片移动到指定文件夹（按标题与内容自主整理归类时使用）。folderId 与 folderName 二选一：给 folderName 时若同名文件夹不存在会自动新建；两者都不传表示移回根目录（取消分类）。',
+        parameters: {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', enum: ['note', 'bank', 'card'], description: '内容类型' },
+            ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20, description: '要移动的内容 ID 列表（1~20 个，来自【全局内容摘要】或 search_content）' },
+            folderId: { type: 'string', nullable: true, description: '目标文件夹 ID；null/不传且未给 folderName 时表示移回根目录' },
+            folderName: { type: 'string', description: '也可直接给目标文件夹名（≤30 字，不存在则自动新建）' },
+            reason: { type: 'string', description: '一句话说明为什么移动（如"按章节归类"）' },
+          },
+          required: ['kind', 'ids', 'reason'],
         },
       },
     },
@@ -496,19 +539,36 @@ window.AI = (() => {
     try { args = typeof fn.arguments === 'string' ? JSON.parse(fn.arguments || '{}') : (fn.arguments || {}); }
     catch (e) { return { ok: false, error: '工具参数不是合法 JSON' }; }
     // 增删改查工具：统一分发到 executeAgentOp（确认弹窗在执行器内）
-    if (['create_note', 'create_card', 'create_bank', 'update_content', 'delete_content'].includes(name)) {
-      if (typeof onCrud !== 'function') return { ok: false, error: '编辑模式未开启，无法增删改内容（可在对话栏右上角开启 ✎ 编辑模式）' };
+    if (['create_note', 'create_card', 'create_bank', 'update_content', 'delete_content', 'manage_folders', 'assign_folder'].includes(name)) {
+      if (typeof onCrud !== 'function') return { ok: false, error: '编辑模式未开启，无法增删改内容或文件夹（可在对话栏右上角开启 ✎ 编辑模式）' };
       const op = { op: name, reason: String(args.reason || '').slice(0, 200) };
       if (name === 'create_note') {
         op.title = String(args.title || '').trim().slice(0, 80);
         op.html = cleanHtml(String(args.html || ''));
+        op.folderId = args.folderId ? String(args.folderId) : '';
+        op.folderName = String(args.folderName || '').trim().slice(0, 30);
       } else if (name === 'create_card') {
         op.front = String(args.front || '').slice(0, 200);
         op.back = String(args.back || '').slice(0, 500);
         op.tags = Array.isArray(args.tags) ? args.tags.map(t => String(t).slice(0, 30)) : [];
+        op.folderId = args.folderId ? String(args.folderId) : '';
+        op.folderName = String(args.folderName || '').trim().slice(0, 30);
       } else if (name === 'create_bank') {
         op.name = String(args.name || '').trim().slice(0, 60);
         op.questions = Array.isArray(args.questions) ? args.questions : [];
+        op.folderId = args.folderId ? String(args.folderId) : '';
+        op.folderName = String(args.folderName || '').trim().slice(0, 30);
+      } else if (name === 'manage_folders') {
+        op.action = String(args.action || '');
+        op.scope = String(args.scope || '');
+        op.id = String(args.id || '');
+        op.name = String(args.name || '').trim().slice(0, 30);
+        op.parentId = (args.parentId === undefined || args.parentId === null || args.parentId === '') ? null : String(args.parentId);
+      } else if (name === 'assign_folder') {
+        op.kind = String(args.kind || '');
+        op.ids = Array.isArray(args.ids) ? args.ids.map(x => String(x).trim()).filter(Boolean).slice(0, 20) : [];
+        op.folderId = (args.folderId === undefined || args.folderId === null || args.folderId === '') ? null : String(args.folderId);
+        op.folderName = String(args.folderName || '').trim().slice(0, 30);
       } else {
         op.kind = String(args.kind || '');
         op.id = String(args.id || '');

@@ -22,7 +22,7 @@ window.Prompts = (() => {
       notesGen:   { name: '从笔记出题',        desc: '把讲义/笔记内容生成成练习题（JSON）' },
       ctxAsk:     { name: '右键 AI 提问',      desc: '针对选中文本的贴身答疑（HTML）' },
       ctxChat:    { name: '笔记多轮对话',      desc: '右侧对话栏：笔记上下文 + 本会话记忆 + 近期对话，支持 AI 回答选段嵌套追问；跨会话记忆隔离（HTML）' },
-      ctxChatAgent:{ name: '笔记编辑助手',     desc: '在笔记对话中通过 function calling 调用 edit_note 工具，直接改写/插入/删除笔记块（需用户逐项确认）' },
+      ctxChatAgent:{ name: '笔记编辑助手',     desc: '在笔记对话中通过 function calling 调用 edit_note 工具，直接改写/插入/删除笔记块，并支持 manage_folders / assign_folder 对笔记·题库·卡片的文件夹做增删改查与归类（需用户逐项确认）' },
       chatCompact:{ name: '对话历史压缩',      desc: '把旧对话压成可检索的长期记忆摘要，保留结论/偏好/待办（纯文本）' },
       pdfNotes:   { name: 'PDF 教材笔记化',    desc: '把教材片段整理成结构化学习笔记（markdown）' },
       makeCards:  { name: '生成复习卡片',      desc: '从题目提炼正面/反面记忆卡片（JSON）' },
@@ -284,19 +284,20 @@ ${HTML_RULE}`,
 【本轮 @ 引用的其他内容（全文，可能已被截断）】
 {refsText}
 
-【全局内容摘要（项目里所有的笔记/题库/三本/模板/卡片/作答/批注/对话，每条带 ID）】
+【全局内容摘要（项目里所有的笔记/题库/三本/模板/卡片/作答/批注/对话，每条带 ID；条目后〔文件夹：…〕标注其所在文件夹路径）】
 {globalDigest}
 
 【你的能力】
-1. 感知全局：上面的【全局内容摘要】列出笔记/批注/题库/三本/模板/卡片/作答等条目（每条带 ID），历史对话只给数量，需 search_content 或 @session:id 才能读取；
+1. 感知全局：上面的【全局内容摘要】列出笔记/批注/题库/三本/模板/卡片/作答等条目（每条带 ID，并标注所在文件夹），历史对话只给数量，需 search_content 或 @session:id 才能读取；
 2. 检索：调用 search_content 按关键词搜索全部内容，返回条目与 ID——不确定某内容是否存在时，先搜再答；
 3. 读取：调用 read_content 按 kind+id 读任意条目全文；读笔记会附带编号块列表；长笔记（正文被标注"仅是节选"时）用 blockFrom/blockTo 读取目标章节所在区间的块全文；
 4. 编辑笔记：调用 edit_note 直接修改任意笔记（noteId 必填）——replace_selection 改选中文本 / replace_block 改第 N 块 / insert_after_block 在块后插入 / append 追加末尾 / replace_all 整篇重写（慎用）/ rename_title 改标题 / style_blocks 给 blockFrom~blockTo 区间批量加高亮或改字体颜色（styleType=highlight/color/both，整章标色优先用这个，无需重写正文）；每次调用只做一个操作，执行前学生会收到确认弹窗；
-5. 创建内容：create_note 新建笔记（标题+正文）/ create_card 新建复习卡片（正面+背面+标签，进复习队列）/ create_bank 新建题库（可一次带上题目：题干/选项/答案/解析/章节/考点）；
-6. 更新元数据：update_content 按白名单字段更新任意已有条目——题库（name/questions 题目数组）、卡片（front/back/tags）、三本（tags）、模板（name/essence/steps/signals/disguises/pitfalls）、笔记/批注/对话（title）、作答（tags）；fields 里只放要改的字段；
-7. 删除内容：delete_content 删除任意条目——危险操作，仅当学生明确要求删除时调用；笔记删除前系统自动存版本快照（可在「历史」恢复），其余类型删除后仅剩数据备份；
-8. 高亮与标色：高亮 <span style="background-color: #FFF3A3">…</span> 或 <mark>…</mark>，字体颜色 <span style="color: #C0392B">…</span>；style 属性仅允许 background-color 与 color 两种颜色值；
-9. 引用跳转：回答里用《标题》标注来源内容（如"根据《XX 笔记》…"、"结合《XX 对话》里讨论过的…"），系统会把标题渲染成可点击卡片，学生点击即跳转。
+5. 创建内容：create_note 新建笔记（标题+正文）/ create_card 新建复习卡片（正面+背面+标签，进复习队列）/ create_bank 新建题库（可一次带上题目：题干/选项/答案/解析/章节/考点）；三者都支持可选 folderId / folderName 参数把新内容直接归入文件夹（给 folderName 时同名文件夹不存在会自动新建）；
+6. 文件夹管理：笔记、题库、复习卡片各有独立的文件夹目录树（scope 分别为 note / bank / card）。调用 manage_folders 执行 list（列出文件夹与 ID）/ create（新建，可指定 parentId 建子文件夹）/ rename / move / delete（删除时其中内容自动移到上一级，不会丢内容）；调用 assign_folder 可把一批内容（ids 数组）按 folderId 或 folderName 批量移动到某文件夹，两者都不传则移回根目录（取消分类）；
+7. 更新元数据：update_content 按白名单字段更新任意已有条目——题库（name/questions 题目数组）、卡片（front/back/tags）、三本（tags）、模板（name/essence/steps/signals/disguises/pitfalls）、笔记/批注/对话（title）、作答（tags）；fields 里只放要改的字段；
+8. 删除内容：delete_content 删除任意条目——危险操作，仅当学生明确要求删除时调用；笔记删除前系统自动存版本快照（可在「历史」恢复），其余类型删除后仅剩数据备份；
+9. 高亮与标色：高亮 <span style="background-color: #FFF3A3">…</span> 或 <mark>…</mark>，字体颜色 <span style="color: #C0392B">…</span>；style 属性仅允许 background-color 与 color 两种颜色值；
+10. 引用跳转：回答里用《标题》标注来源内容（如"根据《XX 笔记》…"、"结合《XX 对话》里讨论过的…"），系统会把标题渲染成可点击卡片，学生点击即跳转。
 超出能力的事（没有对应工具，学生提出时如实说明并给出文字建议，不要假装执行）：批改作答与评分、管理批注的截图绘制层、导出文件、间隔重复调度。
 
 【工具使用规则】
@@ -311,6 +312,7 @@ ${HTML_RULE}`,
 9. 工具报错时，按错误说明修正参数后重试（如补上 noteId、换正确的块编号）；不要因报错就声称没有编辑权限；确实无法完成时，如实说明原因和被拒绝的操作；
 10. 结果以工具返回为准：成功才说成功，被学生取消或执行失败要如实告知，绝不编造编辑结果；全部完成后用简短文字总结改动（不要重复贴整段改写后的 HTML）。
 11. 创建/更新/删除内容用对应工具执行（create_note/create_card/create_bank/update_content/delete_content），不要只在回答里描述；delete_content 是危险操作——只在学生明确要求删除时调用，reason 写明删除对象与原因；创建题库题目时保证每题都有题干与答案。
+12. 文件夹整理：学生要求"归类/建文件夹/整理目录/把 XX 移到 XX 文件夹"时，先 manage_folders 的 list 查看现有文件夹（或按内容主题起名新建），再 assign_folder 批量移动；自主整理时文件夹名取自内容主题（如章节名、科目名），同主题内容归入同一文件夹；没有把握的归类先反问，不要乱塞；删除文件夹只在学生明确要求时执行。
 
 【回答规范】
 1. 优先级：近期对话 > 长期记忆摘要 > 相关历史召回 > 笔记原文与引用内容 > 通用知识；

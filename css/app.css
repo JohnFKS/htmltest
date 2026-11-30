@@ -329,7 +329,7 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 .note-item:hover { background: var(--surface-2); }
 .note-item.active { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow); }
 .note-item.is-pinned { background: rgba(189, 139, 63, .05); }
-.note-item-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 72px; }
+.note-item-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 106px; }
 .note-pin-mark { display: inline-flex; vertical-align: -2px; margin-right: 4px; color: var(--gold); }
 .note-item-sub { color: var(--ink-3); font-size: 12px; margin-top: 2px; }
 .notes-editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
@@ -348,6 +348,69 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
   font-family: var(--font); text-overflow: ellipsis;
 }
 .note-title-input:hover, .note-title-input:focus { border-color: var(--line-2); background: var(--surface); outline: none; }
+
+/* ============================================================
+   文件夹树（笔记 / 题库 / 复习卡片共用，core/folders.js）
+   ============================================================ */
+.folder-tree { display: flex; flex-direction: column; gap: 2px; }
+.folder-item {
+  position: relative; display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 6px 8px 6px calc(8px + var(--depth, 0) * 16px);
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: none; cursor: pointer; font-family: var(--font); font-size: 13px;
+  color: var(--ink-2); text-align: left; transition: background .12s, color .12s;
+}
+button.folder-item { width: 100%; }
+.folder-item:hover { background: var(--surface-2); }
+.folder-item.active { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow); color: var(--primary); }
+.folder-item.active .folder-name { font-weight: 600; }
+.folder-item.root { font-weight: 600; color: var(--ink); }
+.folder-item .ico { color: var(--ink-3); flex: 0 0 auto; }
+.folder-item.active .ico { color: var(--primary); }
+.folder-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folder-count {
+  flex: 0 0 auto; min-width: 20px; text-align: center; font-size: 11px; color: var(--ink-3);
+  background: var(--surface-2); border-radius: 999px; padding: 1px 6px;
+}
+.folder-ops { display: none; gap: 2px; flex: 0 0 auto; }
+.folder-item:hover .folder-ops { display: inline-flex; }
+.folder-ops button {
+  width: 20px; height: 20px; padding: 0; border: none; background: none; cursor: pointer;
+  border-radius: 5px; color: var(--ink-3); display: inline-flex; align-items: center; justify-content: center;
+}
+.folder-ops button:hover { background: var(--primary-soft); color: var(--primary); }
+.folder-ops button:last-child:hover { color: var(--danger); background: rgba(178, 58, 49, .1); }
+.folder-new {
+  display: flex; align-items: center; gap: 5px; width: 100%; padding: 6px 8px; margin-top: 2px;
+  border: 1px dashed var(--line-2); border-radius: var(--radius-sm); background: none;
+  color: var(--ink-3); cursor: pointer; font-family: var(--font); font-size: 12.5px; text-align: left;
+  transition: color .12s, border-color .12s, background .12s;
+}
+.folder-new:hover { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
+.folder-empty { padding: 4px 8px; font-size: 12px; color: var(--ink-3); }
+/* 移动到文件夹选择弹窗 */
+.folder-pick-list { display: flex; flex-direction: column; gap: 3px; max-height: 46vh; overflow-y: auto; }
+.folder-pick-item {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 8px 10px 8px calc(10px + var(--depth, 0) * 18px);
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: none; cursor: pointer; font-family: var(--font); font-size: 13.5px; color: var(--ink-2);
+  text-align: left; transition: background .12s;
+}
+.folder-pick-item:hover { background: var(--surface-2); }
+.folder-pick-item.active { background: var(--primary-soft); border-color: var(--line-2); color: var(--primary); font-weight: 600; }
+.folder-pick-item .ico { color: var(--ink-3); flex: 0 0 auto; }
+.folder-pick-item.active .ico { color: var(--primary); }
+/* 笔记列表内的文件夹标注与"移动到文件夹"悬浮按钮 */
+.note-folder-tag { display: inline-flex; align-items: center; gap: 3px; color: var(--gold); margin-right: 6px; font-size: 11.5px; }
+.note-move {
+  position: absolute; right: 78px; top: 8px; padding: 1px 5px; font-size: 11px;
+  border: 1px solid transparent; border-radius: 999px; background: var(--surface);
+  color: var(--ink-3); cursor: pointer; opacity: 0; transition: opacity .12s, color .12s;
+  display: inline-flex; align-items: center;
+}
+.note-item:hover .note-move { opacity: 1; }
+.note-move:hover { color: var(--primary); border-color: var(--line-2); }
 
 /* 统一线性图标（继承 currentColor，随按钮字号缩放） */
 .ico { display: inline-block; vertical-align: -3px; flex: 0 0 auto; }

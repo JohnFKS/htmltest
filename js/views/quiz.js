@@ -206,17 +206,35 @@ Views.quiz = {
       panel.innerHTML = UI.emptyState('还没有题库。请先到「题库导入」创建，再回来管理。');
       return;
     }
-    if (!banks.some(b => b.id === this.state.manageBankId)) this.state.manageBankId = this.state.bankId || banks[0].id;
-    const bank = banks.find(b => b.id === this.state.manageBankId) || banks[0];
+    this.state.manageFolderId = this.state.manageFolderId || null;
+    const visible = this.state.manageFolderId ? banks.filter(b => (b.folderId || null) === this.state.manageFolderId) : banks;
+    if (!visible.some(b => b.id === this.state.manageBankId)) this.state.manageBankId = visible[0]?.id || null;
+    const bank = visible.find(b => b.id === this.state.manageBankId) || null;
+    if (!bank) {
+      // 选中的文件夹还没有题库：保留文件夹树，主区显示空状态
+      panel.innerHTML = `<div class="quiz-manage-layout">
+        <aside class="card bank-manage-list"><div id="bm-folders" class="folder-tree"></div>
+          <div class="card-title" style="margin-top:8px">题库列表 <span class="chip">0</span></div>
+          <div class="muted small" style="padding:6px 2px">该文件夹暂无题库</div></aside>
+        <section class="card bank-manage-main">${UI.emptyState('该文件夹暂无题库', '<div style="margin-top:12px">切到其他文件夹，或到「题库导入」新建题库后移动进来</div>')}</section>
+      </div>`;
+      const emptyFoldersEl = panel.querySelector('#bm-folders');
+      const renderEmptyFolders = () => { emptyFoldersEl.innerHTML = Folders.treeHtml('bank', this.state.manageFolderId, { newFolder: true }); };
+      Folders.bind(emptyFoldersEl, {
+        scope: 'bank',
+        getActive: () => this.state.manageFolderId,
+        onChange: next => { this.state.manageFolderId = next; this.renderTab(panel.closest('#quiz-body')); },
+      });
+      renderEmptyFolders();
+      return;
+    }
     const sourceText = bank.sourceText || this.bankToMarkdown(bank);
     panel.innerHTML = `
       <div class="quiz-manage-layout">
         <aside class="card bank-manage-list">
-          <div class="card-title">题库列表 <span class="chip">${banks.length}</span></div>
-          ${banks.map(b => `<button type="button" class="bank-manage-item ${b.id === bank.id ? 'active' : ''}" data-bank="${b.id}">
-            <b>${U.esc(b.name)}</b>
-            <span class="small muted">${(b.questions || []).length} 题${b.fileName ? ' · ' + U.esc(b.fileName) : ''}</span>
-          </button>`).join('')}
+          <div id="bm-folders" class="folder-tree"></div>
+          <div class="card-title" style="margin-top:8px">题库列表 <span class="chip" id="bm-count"></span></div>
+          <div id="bm-banklist"></div>
         </aside>
         <section class="card bank-manage-main">
           <div class="bank-manage-head">
@@ -228,6 +246,7 @@ Views.quiz = {
             <button class="btn btn-sm" id="bm-export">导出 .md</button>
             <button class="btn btn-sm" id="bm-file">替换源文件</button>
             <button class="btn btn-sm btn-ghost" id="bm-rebuild">从题目重建内容</button>
+            <button class="btn btn-sm btn-ghost" id="bm-move" title="把当前题库移动到其他文件夹">移动文件夹</button>
             <button class="btn btn-sm btn-ghost" id="bm-delete" style="color:var(--danger)">删除题库</button>
           </div>
           <div class="field-hint" style="margin:6px 0 8px">复用笔记模块的富文本工具栏：加粗/颜色/高亮/格式刷/公式/表格等均可直接编辑。保存时按题号、选项、答案行重新解析为可刷题的题目。</div>
@@ -252,11 +271,44 @@ Views.quiz = {
     panel.querySelector('#bm-source').oninput = markDirty;
     this._toolbarCleanup = Views.notes.buildToolbar(panel.querySelector('#bm-toolbar'), editor, markDirty);
 
-    panel.querySelectorAll('[data-bank]').forEach(btn => btn.onclick = () => {
-      this.state.manageBankId = btn.dataset.bank;
-      this.state.bankId = btn.dataset.bank;
-      this.renderTab(panel.closest('#quiz-body'));
+    // ---------- 侧栏：文件夹树 + 题库列表（文件夹操作只刷新侧栏，不打断当前编辑） ----------
+    const foldersEl = panel.querySelector('#bm-folders');
+    const bankListEl = panel.querySelector('#bm-banklist');
+    const visibleBanks = () => this.state.manageFolderId
+      ? banks.filter(b => (b.folderId || null) === this.state.manageFolderId)
+      : banks;
+    const renderBankList = () => {
+      const vis = visibleBanks();
+      panel.querySelector('#bm-count').textContent = String(vis.length);
+      bankListEl.innerHTML = vis.map(b => `<button type="button" class="bank-manage-item ${b.id === bank.id ? 'active' : ''}" data-bank="${b.id}">
+            <b>${U.esc(b.name)}</b>
+            <span class="small muted">${(b.questions || []).length} 题${b.fileName ? ' · ' + U.esc(b.fileName) : ''}</span>
+          </button>`).join('') || '<div class="muted small" style="padding:6px 2px">该文件夹暂无题库</div>';
+      bankListEl.querySelectorAll('[data-bank]').forEach(btn => btn.onclick = () => {
+        this.state.manageBankId = btn.dataset.bank;
+        this.state.bankId = btn.dataset.bank;
+        this.renderTab(panel.closest('#quiz-body'));
+      });
+    };
+    const renderFoldersM = () => { foldersEl.innerHTML = Folders.treeHtml('bank', this.state.manageFolderId, { newFolder: true }); };
+    Folders.bind(foldersEl, {
+      scope: 'bank',
+      getActive: () => this.state.manageFolderId,
+      onChange: next => {
+        this.state.manageFolderId = next;
+        // 当前编辑的题库仍在新文件夹范围内 → 只刷侧栏，编辑器与未保存修改不动；否则整页切换
+        if (visibleBanks().some(b => b.id === this.state.manageBankId)) {
+          renderFoldersM();
+          renderBankList();
+          return;
+        }
+        this.state.manageBankId = visibleBanks()[0]?.id || null;
+        this.state.bankId = this.state.manageBankId;
+        this.renderTab(panel.closest('#quiz-body'));
+      },
     });
+    renderFoldersM();
+    renderBankList();
 
     panel.querySelector('#bm-save').onclick = () => {
       const name = panel.querySelector('#bm-name').value.trim() || '未命名题库';
@@ -299,6 +351,20 @@ Views.quiz = {
       Ktx.renderMath(editor);
       markDirty();
       UI.toast('已按当前题目重建内容，记得保存', 'info');
+    };
+
+    panel.querySelector('#bm-move').onclick = async () => {
+      const target = await Folders.pickModal({ scope: 'bank', current: bank.folderId || null, title: `移动「${(bank.name || '').slice(0, 20)}」` });
+      if (target === false) return;
+      Store.update('banks', bank.id, { folderId: target });
+      UI.toast(target ? `已移入「${Folders.nameOf(target)}」` : '已移到根目录（未分类）', 'success');
+      if (this.state.manageFolderId && target !== this.state.manageFolderId) {
+        this.state.manageBankId = null;
+        this.renderTab(panel.closest('#quiz-body'));
+        return;
+      }
+      renderFoldersM();
+      renderBankList();
     };
 
     panel.querySelector('#bm-delete').onclick = async () => {
@@ -462,63 +528,85 @@ Views.quiz = {
   renderPractice(panel) {
     const banks = Store.coll('banks');
     const st = this.state;
+    st.bankFolderId = st.bankFolderId || null;
     if (!banks.length) {
       panel.innerHTML = UI.emptyState('还没有题库，先去「题库导入」加一个吧', '<div style="margin-top:12px"><button class="btn btn-primary" id="go-import">去导入题库</button></div>');
       panel.querySelector('#go-import').onclick = () => { st.tab = 'import'; App.route('quiz'); };
       return;
     }
-    const bank = Store.find('banks', st.bankId) || banks[0];
-    st.bankId = bank.id;
+    // 文件夹过滤：只看当前文件夹内的题库（根目录 = 全部）；空文件夹时显示空状态而不是崩溃
+    const folderBanks = st.bankFolderId ? banks.filter(b => (b.folderId || null) === st.bankFolderId) : banks;
+    const bank = folderBanks.find(b => b.id === st.bankId) || folderBanks[0] || null;
+    st.bankId = bank?.id || null;
     // 切换题库时重置题目索引；索引越界时钳制
-    if (this._lastBank !== bank.id) { st.qIndex = 0; this._lastBank = bank.id; }
-    st.qIndex = Math.min(st.qIndex, bank.questions.length - 1);
+    if (this._lastBank !== st.bankId) { st.qIndex = 0; this._lastBank = st.bankId; }
+    st.qIndex = bank ? Math.max(0, Math.min(st.qIndex, bank.questions.length - 1)) : 0;
     panel.innerHTML = `
       <div class="quiz-layout">
         <div class="quiz-side" data-pane="side">
           <div class="card" style="padding:12px">
-            <div class="field-label">题库</div>
-            <select class="select" id="bank-select">
-              ${banks.map(b => `<option value="${b.id}" ${b.id === bank.id ? 'selected' : ''}>${U.esc(b.name)}（${b.questions.length}）</option>`).join('')}
-            </select>
+            <div id="bank-folders" class="folder-tree"></div>
+            <div class="field-label" style="margin-top:8px">题库</div>
+            ${bank ? `<select class="select" id="bank-select">${Folders.selectOptions(folderBanks, bank.id, b => `${b.name}（${b.questions.length}）`)}</select>`
+              : '<div class="field-hint">该文件夹暂无题库</div>'}
             <div id="q-nav" style="margin-top:10px;max-height:46vh;overflow-y:auto"></div>
-            <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+            ${bank ? `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
               <button class="btn btn-ghost btn-sm" id="rename-bank">重命名</button>
+              <button class="btn btn-ghost btn-sm" id="move-bank" title="把当前题库移动到其他文件夹">${Icon.svg('folder', 13)} 移动</button>
               <button class="btn btn-ghost btn-sm" id="manage-qs">管理题目</button>
             </div>
-            <button class="btn btn-ghost btn-sm" id="del-bank" style="margin-top:8px;color:var(--danger)">删除当前题库</button>
+            <button class="btn btn-ghost btn-sm" id="del-bank" style="margin-top:8px;color:var(--danger)">删除当前题库</button>` : ''}
           </div>
         </div>
-        <div id="q-main" data-pane="main"></div>
+        <div id="q-main" data-pane="main">${bank ? '' : UI.emptyState('该文件夹暂无题库', '<div style="margin-top:12px">切到其他文件夹，或到「题库导入」新建题库后移动进来</div>')}</div>
       </div>`;
     Panes.bind(panel.querySelector('.quiz-layout'), { key: 'quiz', initial: 250, min: 180, max: 380 });
-    panel.querySelector('#bank-select').onchange = e => { st.bankId = e.target.value; st.qIndex = 0; this.renderTab(panel.closest('#quiz-body') || panel.parentElement); };
-    panel.querySelector('#rename-bank').onclick = async () => {
-      const name = await UI.prompt('重命名题库', bank.name);
-      if (name && name !== bank.name) { Store.update('banks', bank.id, { name }); UI.toast('已重命名', 'success'); this.renderTab(panel.closest('#quiz-body') || panel.parentElement); }
-    };
-    panel.querySelector('#manage-qs').onclick = () => this.manageQuestions(bank);
-    panel.querySelector('#del-bank').onclick = async () => {
-      if (await UI.confirm(`删除题库「${bank.name}」及其全部题目？（作答记录保留）`, { danger: true })) {
-        Store.remove('banks', bank.id);
-        st.bankId = Store.coll('banks')[0]?.id || null;
-        App.route('quiz');
-      }
-    };
-    const navEl = panel.querySelector('#q-nav');
-    const recordsOf = Store.coll('records');
-    navEl.innerHTML = bank.questions.map((q, i) => {
-      const recs = recordsOf.filter(r => r.questionId === q.id);
-      const graded = recs.some(r => r.aiGrade);
-      return `<div class="quiz-nav-item ${i === st.qIndex ? 'active' : ''}" data-i="${i}">
-        <span>${U.esc(q.number || i + 1)}. ${U.esc(U.stripHtml(q.stem).replaceAll(/[$\\{}\[\]]/g, '').slice(0, 14))}</span>
-        <span>${graded ? '✅' : recs.length ? '✏' : ''}</span>
-      </div>`;
-    }).join('');
-    navEl.querySelectorAll('.quiz-nav-item').forEach(el => el.onclick = () => {
-      st.qIndex = +el.dataset.i;
-      this.renderTab(panel.closest('#quiz-body') || panel.parentElement);
+    // 题库文件夹树：选中文件夹过滤下拉列表；新建/重命名/删除即时生效
+    const foldersEl = panel.querySelector('#bank-folders');
+    const renderBankFolders = () => { foldersEl.innerHTML = Folders.treeHtml('bank', st.bankFolderId, { newFolder: true }); };
+    Folders.bind(foldersEl, {
+      scope: 'bank',
+      getActive: () => st.bankFolderId,
+      onChange: next => { st.bankFolderId = next; this.renderTab(panel.closest('#quiz-body') || panel.parentElement); },
     });
-    this.renderQuestion(panel.querySelector('#q-main'), bank, bank.questions[st.qIndex] || bank.questions[0], st.qIndex);
+    renderBankFolders();
+    if (bank) {
+      panel.querySelector('#bank-select').onchange = e => { st.bankId = e.target.value; st.qIndex = 0; this.renderTab(panel.closest('#quiz-body') || panel.parentElement); };
+      panel.querySelector('#rename-bank').onclick = async () => {
+        const name = await UI.prompt('重命名题库', bank.name);
+        if (name && name !== bank.name) { Store.update('banks', bank.id, { name }); UI.toast('已重命名', 'success'); this.renderTab(panel.closest('#quiz-body') || panel.parentElement); }
+      };
+      panel.querySelector('#move-bank').onclick = async () => {
+        const target = await Folders.pickModal({ scope: 'bank', current: bank.folderId || null, title: `移动「${(bank.name || '').slice(0, 20)}」` });
+        if (target === false) return;
+        Store.update('banks', bank.id, { folderId: target });
+        UI.toast(target ? `已移入「${Folders.nameOf(target)}」` : '已移到根目录（未分类）', 'success');
+        this.renderTab(panel.closest('#quiz-body') || panel.parentElement);
+      };
+      panel.querySelector('#manage-qs').onclick = () => this.manageQuestions(bank);
+      panel.querySelector('#del-bank').onclick = async () => {
+        if (await UI.confirm(`删除题库「${bank.name}」及其全部题目？（作答记录保留）`, { danger: true })) {
+          Store.remove('banks', bank.id);
+          st.bankId = Store.coll('banks')[0]?.id || null;
+          App.route('quiz');
+        }
+      };
+      const navEl = panel.querySelector('#q-nav');
+      const recordsOf = Store.coll('records');
+      navEl.innerHTML = bank.questions.map((q, i) => {
+        const recs = recordsOf.filter(r => r.questionId === q.id);
+        const graded = recs.some(r => r.aiGrade);
+        return `<div class="quiz-nav-item ${i === st.qIndex ? 'active' : ''}" data-i="${i}">
+          <span>${U.esc(q.number || i + 1)}. ${U.esc(U.stripHtml(q.stem).replaceAll(/[$\\{}\[\]]/g, '').slice(0, 14))}</span>
+          <span>${graded ? '✅' : recs.length ? '✏' : ''}</span>
+        </div>`;
+      }).join('');
+      navEl.querySelectorAll('.quiz-nav-item').forEach(el => el.onclick = () => {
+        st.qIndex = +el.dataset.i;
+        this.renderTab(panel.closest('#quiz-body') || panel.parentElement);
+      });
+      this.renderQuestion(panel.querySelector('#q-main'), bank, bank.questions[st.qIndex] || bank.questions[0], st.qIndex);
+    }
   },
 
   renderQuestion(mainEl, bank, q, index) {
@@ -846,7 +934,7 @@ Views.quiz = {
           <div class="field"><label class="field-label">总题量（0 = 全部）</label>
             <input class="input" id="ex-count" type="number" min="0" max="200" value="20"></div>
           <div class="field"><label class="field-label">范围</label>
-            <select class="select" id="ex-scope"><option value="all">全部题库</option>${banks.map(b => `<option value="${b.id}">${U.esc(b.name)}</option>`).join('')}</select></div>
+            <select class="select" id="ex-scope"><option value="all">全部题库</option>${Folders.selectOptions(banks, null, b => b.name)}</select></div>
           <div class="field"><label class="field-label">时长（分钟）</label>
             <input class="input" id="ex-duration" type="number" min="5" max="300" value="45"></div>
         </div>

@@ -266,6 +266,7 @@ Views.notes = {
         <div class="notes-list" data-pane="side">
           <button class="btn btn-primary" id="note-new" style="width:100%;margin-bottom:12px">${Icon.svg('plus', 15)} 新建笔记</button>
           <input class="input" id="note-search" placeholder="搜索标题 / 正文…" style="width:100%;margin-bottom:10px">
+          <div id="note-folders" class="folder-tree"></div>
           <div id="note-list"></div>
         </div>
         <div class="notes-editor" data-pane="main">
@@ -330,6 +331,16 @@ Views.notes = {
     const editor = container.querySelector('#editor-area');
     const titleInput = container.querySelector('#note-title');
     this._search = '';
+    // ---------- 文件夹：侧栏目录树 + 按文件夹过滤（数据与操作见 core/folders.js） ----------
+    this._folderId = this._folderId || null;
+    const foldersEl = container.querySelector('#note-folders');
+    const renderFolders = () => { foldersEl.innerHTML = Folders.treeHtml('note', this._folderId, { newFolder: true }); };
+    Folders.bind(foldersEl, {
+      scope: 'note',
+      getActive: () => this._folderId,
+      onChange: next => { this._folderId = next; renderFolders(); renderList(); },
+    });
+    renderFolders();
     const initialNote = [...notes].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))[0];
     this.currentId = this.currentId && Store.find('notes', this.currentId) ? this.currentId : (initialNote?.id || null);
 
@@ -558,6 +569,11 @@ Views.notes = {
     const renderList = () => {
       let notes2 = Store.coll('notes');
       if (!notes2.length) { listEl.innerHTML = UI.emptyState('还没有笔记，点上方「新建笔记」'); return; }
+      // 按当前文件夹过滤（根目录 = 全部笔记）
+      if (this._folderId) {
+        notes2 = notes2.filter(n => (n.folderId || null) === this._folderId);
+        if (!notes2.length) { listEl.innerHTML = UI.emptyState('这个文件夹还没有笔记，悬浮笔记点 📁 可移进来'); return; }
+      }
       // 本地全文搜索：标题 + 正文纯文本（大小写不敏感），结果按相关度粗排（标题命中优先）；置顶永远在前
       const pinFirst = arr => arr.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
       const q = this._search.trim().toLowerCase();
@@ -572,7 +588,8 @@ Views.notes = {
       listEl.innerHTML = notes2.map(n => `
         <div class="note-item ${n.id === this.currentId ? 'active' : ''} ${n.pinned ? 'is-pinned' : ''}" data-id="${n.id}">
           <div class="note-item-title">${n.pinned ? `<span class="note-pin-mark" title="已置顶">${Icon.svg('pin', 12)}</span>` : ''}${this._highlight(n.title || '无标题', q)}</div>
-          <div class="note-item-sub">${U.fmt(n.updatedAt || n.createdAt)}</div>
+          <div class="note-item-sub">${this._folderId ? '' : (n.folderId ? `<span class="note-folder-tag">${Icon.svg('folder', 11)} ${U.esc(Folders.pathOf(n.folderId))}</span>` : '')}${U.fmt(n.updatedAt || n.createdAt)}</div>
+          <button class="note-move" data-move="${n.id}" title="移动到文件夹">${Icon.svg('folder', 13)}</button>
           <button class="note-pin${n.pinned ? ' on' : ''}" data-pin="${n.id}" title="${n.pinned ? '取消置顶这篇笔记' : '置顶这篇笔记'}">${Icon.svg('pin', 13)}</button>
           <button class="note-del" data-del="${n.id}" title="删除这篇笔记">删除</button>
         </div>`).join('');
@@ -580,6 +597,17 @@ Views.notes = {
       listEl.querySelectorAll('[data-pin]').forEach(btn => btn.onclick = e => {
         e.stopPropagation();
         togglePin(btn.dataset.pin);
+      });
+      listEl.querySelectorAll('[data-move]').forEach(btn => btn.onclick = async e => {
+        e.stopPropagation();
+        const n = Store.find('notes', btn.dataset.move);
+        if (!n) return;
+        const target = await Folders.pickModal({ scope: 'note', current: n.folderId || null, title: `移动「${(n.title || '无标题').slice(0, 20)}」` });
+        if (target === false) return;
+        Store.update('notes', n.id, { folderId: target });
+        UI.toast(target ? `已移入「${Folders.nameOf(target)}」` : '已移到根目录（未分类）', 'success');
+        renderFolders();
+        renderList();
       });
       listEl.querySelectorAll('[data-del]').forEach(btn => btn.onclick = async e => {
         e.stopPropagation();
@@ -637,7 +665,7 @@ Views.notes = {
 
     // ---------- 新建 ----------
     container.querySelector('#note-new').onclick = () => {
-      const n = Store.insert('notes', { id: U.uid('note'), title: '未命名笔记', content: '<p></p>', pinned: false, createdAt: U.now(), updatedAt: U.now() });
+      const n = Store.insert('notes', { id: U.uid('note'), title: '未命名笔记', content: '<p></p>', pinned: false, folderId: this._folderId || null, createdAt: U.now(), updatedAt: U.now() });
       this.currentId = n.id;
       this.open(n.id, editor, titleInput);
       titleInput.focus(); titleInput.select();
@@ -851,7 +879,7 @@ Views.notes = {
           || text.match(/^##?\s+(.+)$/m)?.[1]
           || f.name.replace(/\.(md|markdown|txt)$/i, '')).trim().slice(0, 40) || f.name;
         const n = Store.insert('notes', {
-          id: U.uid('note'), title, content: html, createdAt: U.now(), updatedAt: U.now(),
+          id: U.uid('note'), title, content: html, folderId: this._folderId || null, createdAt: U.now(), updatedAt: U.now(),
         });
         this.currentId = n.id;
         this.open(n.id, editor, titleInput);
@@ -880,7 +908,7 @@ Views.notes = {
         if (!U.stripHtml(parsed.html)) return UI.toast('文件内容为空或无法解析', 'warn');
         const title = parsed.title || f.name.replace(/\.html?$/i, '') || '导入的 HTML';
         const n = Store.insert('notes', {
-          id: U.uid('note'), title, content: parsed.html, pinned: false,
+          id: U.uid('note'), title, content: parsed.html, pinned: false, folderId: this._folderId || null,
           createdAt: U.now(), updatedAt: U.now(),
         });
         this.currentId = n.id;
@@ -1379,7 +1407,7 @@ hr{border:none;border-top:1px solid #e6e1d3;margin:18px 0}
         mdAll += `\n\n${r.md}\n`;
       }
       const title = file.name.replace(/\.pdf$/i, '').slice(0, 40);
-      const n = Store.insert('notes', { id: U.uid('note'), title, content: Sanitize.html(MD.toHtml(mdAll)), createdAt: U.now(), updatedAt: U.now(), source: 'pdf' });
+      const n = Store.insert('notes', { id: U.uid('note'), title, content: Sanitize.html(MD.toHtml(mdAll)), folderId: this._folderId || null, createdAt: U.now(), updatedAt: U.now(), source: 'pdf' });
       this.currentId = n.id;
       this.open(n.id, editor, titleInput);
       Ktx.renderMath(editor);

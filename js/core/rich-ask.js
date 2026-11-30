@@ -326,38 +326,69 @@ window.RichAsk = (() => {
     }).join('；');
   }
 
+  // ---------- 文件夹：解析 AI 传入的目标文件夹（folderId 优先；folderName 走 find-or-create，确认后才真正创建） ----------
+  function resolveFolderTarget(scope, folderId, folderName) {
+    const cfg = Folders.SCOPES[scope];
+    if (!cfg) return { error: `不支持的内容类型：${scope}` };
+    if (folderId) {
+      const f = Folders.ofId(String(folderId));
+      if (!f) return { error: `文件夹不存在（${folderId}）。可用 manage_folders 的 action=list 查看现有文件夹与 ID` };
+      if (f.scope !== scope) return { error: `文件夹「${f.name}」属于${Folders.SCOPES[f.scope].label}，不是${cfg.label}文件夹（三类文件夹互相独立）` };
+      return { id: f.id, name: f.name, needsCreate: false };
+    }
+    const name = String(folderName || '').trim();
+    if (!name) return { id: null, name: '', needsCreate: false };  // 根目录（未分类）
+    const hit = Folders.all(scope).find(f => f.name === name);
+    if (hit) return { id: hit.id, name: hit.name, needsCreate: false };
+    return { id: null, name, needsCreate: true };
+  }
+  // 只在用户确认操作后创建文件夹，避免取消后留下空文件夹
+  const commitFolder = (target, scope) => target.needsCreate ? Folders.create(scope, target.name, null).id : (target.id || null);
+  const folderLabel = folder => (!folder.id && !folder.needsCreate)
+    ? '根目录（未分类）'
+    : `「${folder.id ? Folders.pathOf(folder.id) : folder.name}」${folder.needsCreate ? '（文件夹为自动新建）' : ''}`;
+
   async function executeAgentOp(op = {}) {
     if (!Store.aiLive()) return { ok: false, error: '演示模式不支持内容增删改，请先在设置里配置真实 AI' };
     const kind = String(op.op || '');
     if (kind === 'create_note') {
       const title = String(op.title || '').trim().slice(0, 80) || '未命名笔记';
       const content = String(op.html || '').trim() || '<p></p>';
-      if (!await UI.confirm(`AI 请求：新建笔记《${title}》。\n理由：${op.reason || ''}\n内容预览：${U.stripHtml(content).replace(/\s+/g, ' ').slice(0, 90)}…\n确定创建？`, { confirmLabel: '允许创建' })) {
+      const folder = resolveFolderTarget('note', op.folderId, op.folderName);
+      if (folder.error) return { ok: false, error: folder.error };
+      const toLabel = folderLabel(folder);
+      if (!await UI.confirm(`AI 请求：新建笔记《${title}》并放入${toLabel}。\n理由：${op.reason || ''}\n内容预览：${U.stripHtml(content).replace(/\s+/g, ' ').slice(0, 90)}…\n确定创建？`, { confirmLabel: '允许创建' })) {
         return { ok: false, error: '用户取消了这次操作' };
       }
-      const n = Store.insert('notes', { id: U.uid('note'), title, content, createdAt: U.now(), updatedAt: U.now() });
-      return { ok: true, id: n.id, message: `已创建笔记《${title}》` };
+      const n = Store.insert('notes', { id: U.uid('note'), title, content, folderId: commitFolder(folder, 'note'), createdAt: U.now(), updatedAt: U.now() });
+      return { ok: true, id: n.id, message: `已创建笔记《${title}》并放入${toLabel}` };
     }
     if (kind === 'create_card') {
       const front = String(op.front || '').trim();
       const back = String(op.back || '').trim();
       if (!front || !back) return { ok: false, error: '卡片的 front 与 back 均不能为空' };
       const tags = Array.isArray(op.tags) ? op.tags.filter(Boolean).slice(0, 8) : [];
-      if (!await UI.confirm(`AI 请求：新建复习卡片。\n理由：${op.reason || ''}\n正面：${front.slice(0, 80)}\n背面：${back.slice(0, 80)}\n确定创建？`, { confirmLabel: '允许创建' })) {
+      const folder = resolveFolderTarget('card', op.folderId, op.folderName);
+      if (folder.error) return { ok: false, error: folder.error };
+      const toLabel = folderLabel(folder);
+      if (!await UI.confirm(`AI 请求：新建复习卡片（放入${toLabel}）。\n理由：${op.reason || ''}\n正面：${front.slice(0, 80)}\n背面：${back.slice(0, 80)}\n确定创建？`, { confirmLabel: '允许创建' })) {
         return { ok: false, error: '用户取消了这次操作' };
       }
-      const c = Store.insert('cards', { id: U.uid('card'), front, back, tags, srs: { ease: 2.5, interval: 0, reps: 0, lapses: 0 }, createdAt: U.now(), updatedAt: U.now() });
-      return { ok: true, id: c.id, message: `已创建复习卡片（正面：${front.slice(0, 30)}）` };
+      const c = Store.insert('cards', { id: U.uid('card'), front, back, tags, folderId: commitFolder(folder, 'card'), srs: { ease: 2.5, interval: 0, reps: 0, lapses: 0 }, createdAt: U.now(), updatedAt: U.now() });
+      return { ok: true, id: c.id, message: `已创建复习卡片（正面：${front.slice(0, 30)}）并放入${toLabel}` };
     }
     if (kind === 'create_bank') {
       const name = String(op.name || '').trim().slice(0, 60);
       if (!name) return { ok: false, error: '题库名称不能为空' };
       const questions = normQuestions(op.questions);
-      if (!await UI.confirm(`AI 请求：新建题库《${name}》（${questions.length} 道题）。\n理由：${op.reason || ''}\n${questions.length ? '首题：' + questions[0].stem.slice(0, 80) : '（空题库，稍后可在刷题页添加题目）'}\n确定创建？`, { confirmLabel: '允许创建' })) {
+      const folder = resolveFolderTarget('bank', op.folderId, op.folderName);
+      if (folder.error) return { ok: false, error: folder.error };
+      const toLabel = folderLabel(folder);
+      if (!await UI.confirm(`AI 请求：新建题库《${name}》（${questions.length} 道题）并放入${toLabel}。\n理由：${op.reason || ''}\n${questions.length ? '首题：' + questions[0].stem.slice(0, 80) : '（空题库，稍后可在刷题页添加题目）'}\n确定创建？`, { confirmLabel: '允许创建' })) {
         return { ok: false, error: '用户取消了这次操作' };
       }
-      const b = Store.insert('banks', { id: U.uid('bank'), name, questions, createdAt: U.now(), updatedAt: U.now() });
-      return { ok: true, id: b.id, message: `已创建题库《${name}》（${questions.length} 道题）` };
+      const b = Store.insert('banks', { id: U.uid('bank'), name, questions, folderId: commitFolder(folder, 'bank'), createdAt: U.now(), updatedAt: U.now() });
+      return { ok: true, id: b.id, message: `已创建题库《${name}》（${questions.length} 道题）并放入${toLabel}` };
     }
     if (kind === 'update_content') {
       const kindKey = String(op.kind || '');
@@ -400,6 +431,92 @@ window.RichAsk = (() => {
         Views.notes.currentId = null;
       }
       return { ok: true, id: item.id, message: `已删除${cfg.label}「${meta?.title || item.id}」${extra}${kindKey === 'note' ? '（删除前已存版本快照，可在「历史」恢复）' : ''}` };
+    }
+    if (kind === 'manage_folders') {
+      const action = String(op.action || '');
+      const scope = String(op.scope || '');
+      const cfg = Folders.SCOPES[scope];
+      if (!cfg) return { ok: false, error: `scope 必须是 note / bank / card（收到：${scope || '空'}）` };
+      if (action === 'list') {
+        const flatList = Folders.flat(scope);
+        return {
+          ok: true,
+          folders: flatList.map(({ f }) => ({ id: f.id, name: f.name, parentId: f.parentId || null, items: Folders.countItems(scope, f.id) })),
+          message: `${cfg.label}文件夹共 ${flatList.length} 个：\n${flatList.map(({ f, depth }) => `${'　'.repeat(depth)}${f.name}（ID: ${f.id}，内含 ${Folders.countItems(scope, f.id)} 项）`).join('\n') || '（暂无文件夹）'}`,
+        };
+      }
+      if (action === 'create') {
+        const name = String(op.name || '').trim();
+        if (!name) return { ok: false, error: '文件夹名（name）不能为空' };
+        if (op.parentId) {
+          const parent = Folders.ofId(op.parentId);
+          if (!parent || parent.scope !== scope) return { ok: false, error: `父文件夹不存在或不属于${cfg.label}（${op.parentId}），可用 action=list 查看现有文件夹` };
+        }
+        if (!await UI.confirm(`AI 请求：新建${cfg.label}文件夹「${name}」${op.parentId ? `（位于「${Folders.pathOf(op.parentId)}」内）` : '（根目录）'}。\n理由：${op.reason || ''}\n确定创建？`, { confirmLabel: '允许创建' })) {
+          return { ok: false, error: '用户取消了这次操作' };
+        }
+        const f = Folders.create(scope, name, op.parentId);
+        return { ok: true, id: f.id, message: `已创建${cfg.label}文件夹「${Folders.pathOf(f.id)}」` };
+      }
+      if (action === 'rename') {
+        const f = Folders.ofId(op.id);
+        if (!f || f.scope !== scope) return { ok: false, error: `文件夹不存在或不属于${cfg.label}（${op.id}），可用 action=list 查看现有文件夹` };
+        const name = String(op.name || '').trim();
+        if (!name) return { ok: false, error: '新文件夹名（name）不能为空' };
+        if (!await UI.confirm(`AI 请求：把${cfg.label}文件夹「${Folders.pathOf(f.id)}」重命名为「${name}」。\n理由：${op.reason || ''}\n确定修改？`, { confirmLabel: '允许修改' })) {
+          return { ok: false, error: '用户取消了这次操作' };
+        }
+        Folders.rename(f.id, name);
+        return { ok: true, id: f.id, message: `文件夹已重命名为「${Folders.pathOf(f.id)}」` };
+      }
+      if (action === 'move') {
+        const f = Folders.ofId(op.id);
+        if (!f || f.scope !== scope) return { ok: false, error: `文件夹不存在或不属于${cfg.label}（${op.id}），可用 action=list 查看现有文件夹` };
+        if (op.parentId) {
+          const parent = Folders.ofId(op.parentId);
+          if (!parent || parent.scope !== scope) return { ok: false, error: `目标父文件夹不存在或不属于${cfg.label}（${op.parentId}），可用 action=list 查看现有文件夹` };
+        }
+        const to = op.parentId ? `「${Folders.pathOf(op.parentId)}」` : '根目录';
+        if (!await UI.confirm(`AI 请求：把${cfg.label}文件夹「${Folders.pathOf(f.id)}」移动到${to}。\n理由：${op.reason || ''}\n确定移动？`, { confirmLabel: '允许移动' })) {
+          return { ok: false, error: '用户取消了这次操作' };
+        }
+        const r = Folders.move(f.id, op.parentId);
+        if (!r.ok) return { ok: false, error: r.error };
+        return { ok: true, id: f.id, message: `文件夹「${f.name}」已移动到${op.parentId ? `「${Folders.pathOf(op.parentId)}」` : '根目录'}` };
+      }
+      if (action === 'delete') {
+        const f = Folders.ofId(op.id);
+        if (!f || f.scope !== scope) return { ok: false, error: `文件夹不存在或不属于${cfg.label}（${op.id}），可用 action=list 查看现有文件夹` };
+        const items = Folders.countItems(scope, f.id);
+        const kids = Folders.all(scope).filter(x => x.parentId === f.id).length;
+        const upTo = f.parentId ? `「${Folders.pathOf(f.parentId)}」` : '根目录';
+        if (!await UI.confirm(`AI 请求：删除${cfg.label}文件夹「${Folders.pathOf(f.id)}」。\n理由：${op.reason || ''}\n其中 ${items} 个${cfg.label}与 ${kids} 个子文件夹会移到上一级${f.parentId ? upTo : '（根目录）'}，内容不会丢失。\n确定删除？`, { danger: true, confirmLabel: '允许删除' })) {
+          return { ok: false, error: '用户取消了这次操作' };
+        }
+        Folders.remove(f.id);
+        return { ok: true, id: f.id, message: `已删除文件夹「${f.name}」，内容已上移到${upTo}` };
+      }
+      return { ok: false, error: `不支持的操作：${action}（可选 list / create / rename / move / delete）` };
+    }
+    if (kind === 'assign_folder') {
+      const kindKey = String(op.kind || '');
+      const cfg = Folders.SCOPES[kindKey];
+      if (!cfg) return { ok: false, error: `kind 必须是 note / bank / card（收到：${kindKey || '空'}）` };
+      const ids = Array.isArray(op.ids) ? op.ids : [];
+      if (!ids.length) return { ok: false, error: 'ids 不能为空（要移动的内容 ID 列表，来自【全局内容摘要】或 search_content）' };
+      const items = ids.map(id => Store.find(cfg.coll, id));
+      const missing = ids.filter((id, i) => !items[i]);
+      if (missing.length) return { ok: false, error: `以下内容 ID 不存在：${missing.join('、')}（可先用 search_content 或【全局内容摘要】核对）` };
+      const folder = resolveFolderTarget(kindKey, op.folderId, op.folderName);
+      if (folder.error) return { ok: false, error: folder.error };
+      const preview = items.slice(0, 6).map(it => `《${Folders.itemTitle(kindKey, it).slice(0, 24)}》`).join('、');
+      const toLabel = folder.id || folder.needsCreate ? folderLabel(folder) : '根目录（取消分类）';
+      if (!await UI.confirm(`AI 请求：把 ${items.length} 个${cfg.label}移动到${toLabel}。\n理由：${op.reason || ''}\n包含：${preview}${items.length > 6 ? ` 等 ${items.length} 项` : ''}\n确定移动？`, { confirmLabel: '允许移动' })) {
+        return { ok: false, error: '用户取消了这次操作' };
+      }
+      const folderId = commitFolder(folder, kindKey);
+      items.forEach(it => Store.update(cfg.coll, it.id, { folderId }));
+      return { ok: true, moved: items.length, folderId, message: `已把 ${items.length} 个${cfg.label}移动到${toLabel}` };
     }
     return { ok: false, error: `未知操作：${kind}` };
   }

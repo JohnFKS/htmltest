@@ -51,6 +51,7 @@ DEFAULT_DB = {
     "cards": [],      # 复习卡片（间隔重复）
     "exams": [],      # 模拟考试记录
     "noteVersions": [],  # 笔记版本历史（手动/自动/永久保存）
+    "folders": [],    # 文件夹（笔记/题库/卡片三类内容各自的目录树，scope 区分）
 }
 
 DEFAULT_CONFIG = {

@@ -45,23 +45,36 @@ Views.review = {
   },
 
   renderBody(el) {
-    const cards = Store.coll('cards');
+    // ---------- 文件夹：卡片可按文件夹归类（根目录 = 全部卡片） ----------
+    this.folderId = this.folderId || null;
+    const allCards = Store.coll('cards');
+    const cards = this.folderId ? allCards.filter(c => (c.folderId || null) === this.folderId) : allCards;
     const due = cards.filter(c => Srs.isDue(c));
     el.innerHTML = `
       <h1 class="page-title">复习卡片</h1>
       <div class="page-sub">间隔重复（SM-2 简化版）：在快忘记的时候复习，用最少的时间记住最多考点</div>
       <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-        <div class="card stat-card"><div class="stat-num">${cards.length}</div><div class="stat-label">卡片总数</div></div>
-        <div class="card stat-card"><div class="stat-num" style="color:${due.length ? 'var(--accent)' : 'var(--good)'}">${due.length}</div><div class="stat-label">今日到期</div></div>
-        <div class="card stat-card"><div class="stat-num">${cards.filter(c => (c.srs?.interval || 0) >= 21).length}</div><div class="stat-label">已掌握</div></div>
+        <div class="card stat-card"><div class="stat-num">${allCards.length}</div><div class="stat-label">卡片总数</div></div>
+        <div class="card stat-card"><div class="stat-num" style="color:${due.length ? 'var(--accent)' : 'var(--good)'}">${due.length}</div><div class="stat-label">今日到期${this.folderId ? '（当前文件夹）' : ''}</div></div>
+        <div class="card stat-card"><div class="stat-num">${allCards.filter(c => (c.srs?.interval || 0) >= 21).length}</div><div class="stat-label">已掌握</div></div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+      <div id="rv-folders" class="folder-tree" style="margin-top:12px"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         <button class="btn btn-primary" id="rv-start" ${due.length ? '' : 'disabled'}>▶ 开始复习（${due.length}）</button>
         <button class="btn" id="rv-gen">✨ 从题本生成卡片</button>
         <button class="btn" id="rv-add">＋ 手动新建</button>
       </div>
-      <div class="section-title">卡片列表</div>
+      <div class="section-title">卡片列表${this.folderId ? ` · 文件夹「${U.esc(Folders.nameOf(this.folderId))}」` : ''}</div>
       <div id="rv-list" style="max-height:46vh;overflow-y:auto"></div>`;
+
+    const foldersEl = el.querySelector('#rv-folders');
+    const renderFolders = () => { foldersEl.innerHTML = Folders.treeHtml('card', this.folderId, { newFolder: true }); };
+    Folders.bind(foldersEl, {
+      scope: 'card',
+      getActive: () => this.folderId,
+      onChange: next => { this.folderId = next; this.renderBody(el); },
+    });
+    renderFolders();
 
     el.querySelector('#rv-start').onclick = () => { this.startQueue(due); this.renderSession(el); };
     el.querySelector('#rv-gen').onclick = () => this.generateFromEntries(el);
@@ -71,11 +84,22 @@ Views.review = {
       <div class="record-card" style="display:flex;gap:8px;align-items:center">
         <span class="chip ${Srs.isDue(c) ? 'chip-wrong' : 'chip-good'}">${Srs.dueLabel(c)}</span>
         <span class="small" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${U.esc(U.stripHtml(c.front).slice(0, 50))}</span>
+        ${this.folderId ? '' : (c.folderId ? `<span class="chip chip-tag" title="${U.esc(Folders.pathOf(c.folderId))}">${Icon.svg('folder', 11)} ${U.esc(Folders.nameOf(c.folderId))}</span>` : '')}
         ${(c.tags || []).slice(0, 2).map(t => `<span class="chip chip-tag">${U.esc(t)}</span>`).join('')}
+        <button class="btn btn-ghost btn-sm" data-move="${c.id}" title="移动到文件夹">${Icon.svg('folder', 13)}</button>
         <button class="btn btn-ghost btn-sm" data-edit="${c.id}">编辑</button>
         <button class="btn btn-ghost btn-sm" data-del="${c.id}" style="color:var(--danger)">删除</button>
       </div>`).join('') || '<div class="muted">还没有卡片——从错题本/好题本一键生成，或手动新建</div>';
     listEl.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => this.editCard(Store.find('cards', b.dataset.edit), el));
+    listEl.querySelectorAll('[data-move]').forEach(b => b.onclick = async () => {
+      const c = Store.find('cards', b.dataset.move);
+      if (!c) return;
+      const target = await Folders.pickModal({ scope: 'card', current: c.folderId || null, title: `移动「${Folders.itemTitle('card', c).slice(0, 20)}」` });
+      if (target === false) return;
+      Store.update('cards', c.id, { folderId: target });
+      UI.toast(target ? `已移入「${Folders.nameOf(target)}」` : '已移到根目录（未分类）', 'success');
+      this.renderBody(el);
+    });
     listEl.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (await UI.confirm('删除这张卡片？', { danger: true })) { Store.remove('cards', b.dataset.del); this.renderBody(el); }
     });
@@ -101,7 +125,7 @@ Views.review = {
           if (!front || !back) return UI.toast('正面和反面都不能为空', 'warn');
           const tags = m.el.querySelector('#c-tags').value.split(/[,，]/).map(t => t.trim()).filter(Boolean);
           if (card) Store.update('cards', card.id, { front: Sanitize.html(MD.toHtml(front)), back: Sanitize.html(MD.toHtml(back)), tags });
-          else Store.insert('cards', { id: U.uid('card'), front: Sanitize.html(MD.toHtml(front)), back: Sanitize.html(MD.toHtml(back)), tags, srs: { ease: 2.5, interval: 0, reps: 0, lapses: 0 }, createdAt: U.now() });
+          else Store.insert('cards', { id: U.uid('card'), front: Sanitize.html(MD.toHtml(front)), back: Sanitize.html(MD.toHtml(back)), tags, folderId: this.folderId || null, srs: { ease: 2.5, interval: 0, reps: 0, lapses: 0 }, createdAt: U.now() });
           close(); this.renderBody(el);
         } },
       ],
@@ -147,6 +171,7 @@ Views.review = {
             id: U.uid('card'),
             front: Sanitize.html(MD.toHtml(c.front)), back: Sanitize.html(MD.toHtml(c.back)),
             tags: e.tags || [], source: { entryId: e.id, questionId: e.questionId || null },
+            folderId: this.folderId || null,
             srs: { ease: 2.5, interval: 0, reps: 0, lapses: 0 }, createdAt: U.now(),
           });
           made++;
