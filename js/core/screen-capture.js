@@ -271,7 +271,9 @@ window.ScreenCapture = (() => {
         st.root.style.display = 'none';
         await new Promise(r => setTimeout(r, 60));
         const dataUrl = await captureRegion(rect, layers);
+        const copied = await U.copyImage(dataUrl);
         destroy();
+        UI.toast(copied ? '截图已完成并复制到剪贴板，可直接粘贴' : '截图已完成（剪贴板不可用，可在批注页点「复制图片」）', copied ? 'success' : 'warn');
         if (typeof st.onDone === 'function') st.onDone(dataUrl);
         else { pendingImage = dataUrl; App.route('annotator'); }
       } catch (e) {

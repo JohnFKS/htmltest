@@ -28,12 +28,25 @@ Views.annotator = {
       <div class="annot-layout">
         <div class="annot-main">
           <div class="annot-stage-wrap" data-pane="main">
+            <div class="annot-stage-bar">
+              <div class="annot-stage-title">
+                <span class="card-title" style="margin:0">截图批注</span>
+                <input class="input annot-title-input" id="annot-title" value="" placeholder="未命名批注" title="修改当前批注标题">
+              </div>
+              <div class="annot-stage-actions">
+                <span class="chip" id="annot-info" hidden>0 × 0</span>
+                <button class="btn btn-ghost btn-sm" id="annot-zoom-out" title="缩小">−</button>
+                <span class="small" id="annot-zoom-val" style="min-width:38px;text-align:center">100%</span>
+                <button class="btn btn-ghost btn-sm" id="annot-zoom-in" title="放大">＋</button>
+                <button class="btn btn-ghost btn-sm" id="annot-zoom-fit" title="适应窗口">适应</button>
+              </div>
+            </div>
             <div class="annot-stage" id="annot-stage">
               <div class="annot-drop" id="annot-drop">
                 <div style="font-size:40px">✂️</div>
                 <div><b>导入底图开始批注</b></div>
-                <div>Ctrl+V 粘贴截图 · 拖拽图片进来 · 或使用下方按钮</div>
-                <div style="display:flex;gap:10px;margin-top:6px;flex-wrap:wrap">
+                <div>Ctrl+V 粘贴截图 · 拖拽图片进来 · 或使用右侧底图来源</div>
+                <div style="display:flex;gap:10px;margin-top:6px;flex-wrap:wrap;justify-content:center">
                   <button class="btn btn-primary btn-sm" id="drop-upload">上传图片</button>
                   <button class="btn btn-sm" id="drop-screen">📷 网页截图</button>
                   <button class="btn btn-sm" id="drop-capture">截取题目</button>
@@ -48,7 +61,7 @@ Views.annotator = {
           </div>
           <div class="annot-side" data-pane="side">
             <div class="card">
-              <div class="card-title">工具</div>
+              <div class="card-title">工具 <span class="muted" style="font-size:11px;font-weight:400">Ctrl+Z 撤销 / Ctrl+Y 重做</span></div>
               <div class="tool-grid" id="tool-grid"></div>
               <div style="margin-top:10px" class="color-dots" id="color-dots"></div>
               <div class="slider-row" style="margin-top:10px">
@@ -56,18 +69,18 @@ Views.annotator = {
                 <span class="small" id="width-val">4px</span>
               </div>
               <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
-                <button class="btn btn-sm" id="btn-undo" title="撤销">↩ 撤销</button>
-                <button class="btn btn-sm" id="btn-redo" title="重做">↪ 重做</button>
+                <button class="btn btn-sm" id="btn-undo" title="撤销（Ctrl+Z）">↩ 撤销</button>
+                <button class="btn btn-sm" id="btn-redo" title="重做（Ctrl+Y）">↪ 重做</button>
                 <button class="btn btn-sm" id="btn-clear">清空批注</button>
               </div>
             </div>
             <div class="card">
-              <div class="card-title">导出</div>
+              <div class="card-title">导出与复制</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
                 <button class="btn btn-primary btn-sm" id="btn-export">导出 PNG（落盘）</button>
                 <button class="btn btn-sm" id="btn-copyimg">复制图片</button>
               </div>
-              <div class="muted" style="margin-top:6px">导出后可到「笔记」页点「插入批注图」</div>
+              <div class="muted" style="margin-top:6px">网页截图完成后会自动复制原图，可直接粘贴到笔记 / 聊天</div>
             </div>
             <div class="card">
               <div class="card-title">底图来源</div>
@@ -79,10 +92,15 @@ Views.annotator = {
               </div>
             </div>
             <div class="card">
+              <div class="card-title">圈选提问记录</div>
+              <div id="annot-asks"></div>
+            </div>
+            <div class="card">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <div class="card-title" style="margin:0">批注文档</div>
                 <button class="btn btn-sm btn-primary" id="btn-new-annot">＋ 新建</button>
               </div>
+              <input class="input" id="annot-search" placeholder="搜索标题…" style="margin-top:10px">
               <div id="annot-list" style="margin-top:10px"></div>
             </div>
           </div>
@@ -98,6 +116,13 @@ Views.annotator = {
     const baseC = container.querySelector('#annot-base');
     const overlay = container.querySelector('#annot-overlay');
     const octx = overlay.getContext('2d');
+    const titleInput = container.querySelector('#annot-title');
+    const infoEl = container.querySelector('#annot-info');
+    const zoomVal = container.querySelector('#annot-zoom-val');
+    const searchInput = container.querySelector('#annot-search');
+    const asksEl = container.querySelector('#annot-asks');
+    const btnUndo = container.querySelector('#btn-undo');
+    const btnRedo = container.querySelector('#btn-redo');
 
     // ---------- 图层绘制 ----------
     const redraw = () => {
@@ -174,13 +199,13 @@ Views.annotator = {
 
     // ---------- 历史 ----------
     this.pushHistory = () => { this.history.push(JSON.stringify(this.layers)); this.future = []; this.saveDoc(); };
-    container.querySelector('#btn-undo').onclick = () => {
+    btnUndo.onclick = () => {
       if (!this.history.length) return;
       this.future.push(JSON.stringify(this.layers));
       this.layers = JSON.parse(this.history.pop());
       redraw(); this.saveDoc();
     };
-    container.querySelector('#btn-redo').onclick = () => {
+    btnRedo.onclick = () => {
       if (!this.future.length) return;
       this.history.push(JSON.stringify(this.layers));
       this.layers = JSON.parse(this.future.pop());
@@ -188,7 +213,54 @@ Views.annotator = {
     };
     container.querySelector('#btn-clear').onclick = async () => {
       if (!this.layers.length) return;
-      if (await UI.confirm('清空当前文档的全部批注图层？')) { this.pushHistory(); this.layers = []; redraw(); }
+      if (await UI.confirm('清空当前文档的全部批注图层？')) {
+        this.history.push(JSON.stringify(this.layers)); this.future = [];
+        this.layers = []; redraw(); this.saveDoc();
+      }
+    };
+
+    // ---------- 缩放（只改 CSS 尺寸，画布像素与图层坐标不变，绘制精度不受影响） ----------
+    let zoom = 1, fitMode = true;
+    const applyZoom = () => {
+      if (!this.imgEl) { zoomVal.textContent = '100%'; return; }
+      const w = Math.max(1, Math.round(this.imgEl.naturalWidth * zoom));
+      const h = Math.max(1, Math.round(this.imgEl.naturalHeight * zoom));
+      box.style.width = `${w}px`; box.style.height = `${h}px`;
+      baseC.style.width = overlay.style.width = '100%';
+      baseC.style.height = overlay.style.height = '100%';
+      zoomVal.textContent = `${Math.round(zoom * 100)}%`;
+    };
+    const fitZoom = () => {
+      if (!this.imgEl) return;
+      const availW = Math.max(120, stage.clientWidth - 32), availH = Math.max(120, stage.clientHeight - 32);
+      zoom = Math.min(1, availW / this.imgEl.naturalWidth, availH / this.imgEl.naturalHeight);
+      fitMode = true;
+      applyZoom();
+    };
+    const setZoom = z => { zoom = U.clamp(z, 0.1, 4); fitMode = false; applyZoom(); };
+    container.querySelector('#annot-zoom-out').onclick = () => setZoom(zoom / 1.2);
+    container.querySelector('#annot-zoom-in').onclick = () => setZoom(zoom * 1.2);
+    container.querySelector('#annot-zoom-fit').onclick = fitZoom;
+
+    // ---------- 提问记录 ----------
+    const showAsk = a => {
+      UI.modal({
+        title: '圈选提问 · 答疑', raw: true, width: 640,
+        body: `<img src="${U.esc(a.imageUrl)}" style="max-width:100%;border-radius:8px;border:1px solid var(--line)">
+               <div class="ai-report" style="margin-top:12px">${a.answer}</div>`,
+        actions: [{ label: '关闭' }],
+      });
+      Ktx.renderMath(document.querySelector('#modal-root'));
+    };
+    const renderAsks = () => {
+      const asks = this.doc?.asks || [];
+      asksEl.innerHTML = asks.length ? asks.slice(0, 30).map((a, i) => `
+        <div class="annot-ask-item" data-ask="${i}">
+          <b class="small">${U.esc(a.q)}</b>
+          <span class="muted" style="font-size:11px">${U.fmt(a.time)}${a.demo ? ' · 演示' : ''}</span>
+        </div>`).join('')
+        : '<div class="muted" style="font-size:12px">用「圈选提问」工具圈出区域后，答疑记录会保存在这里</div>';
+      asksEl.querySelectorAll('[data-ask]').forEach(el => el.onclick = () => showAsk(asks[+el.dataset.ask]));
     };
 
     // ---------- 工具栏 ----------
@@ -220,19 +292,19 @@ Views.annotator = {
     };
 
     // ---------- 绘制交互 ----------
-    overlay.addEventListener('pointerdown', e => {
+    overlay.addEventListener('pointerdown', async e => {
       if (!this.doc?.imageUrl) return;
-      overlay.setPointerCapture(e.pointerId);
       const [x, y] = toCanvasXY(e);
       if (this.tool === 'eraser') { this.eraseAt(x, y); return; }
       if (this.tool === 'text') {
-        const text = prompt('输入批注文字（支持换行）：');
+        const text = await UI.prompt('输入批注文字', '', '支持换行');
         if (text && text.trim()) {
           this.layers.push({ id: U.uid('L'), type: 'text', color: this.color, width: this.width, x, y, text: text.trim(), fontSize: Math.max(16, this.width * 5) });
           this.pushHistory(); redraw();
         }
         return;
       }
+      overlay.setPointerCapture(e.pointerId);
       this.drawing = { id: U.uid('L'), type: this.tool === 'ask' ? 'ask' : this.tool, color: this.tool === 'ask' ? '#bc4b2a' : this.color, width: this.width, points: [[x, y]] };
       this.history.push(JSON.stringify(this.layers));
     });
@@ -283,14 +355,14 @@ Views.annotator = {
     };
 
     // ---------- 底图 ----------
-    this.setImage = async (dataUrl) => {
+    this.setImage = async (dataUrl, { silent = false } = {}) => {
       const compressed = await U.compressDataURL(dataUrl, 2000, 0.9);
       const url = compressed.startsWith('data:') ? await Api.upload(compressed) : compressed;
       if (!this.doc) this.newDoc();
       this.doc.imageUrl = url;
       await this.loadImage(url);
       this.saveDoc();
-      UI.toast('底图已导入');
+      if (!silent) UI.toast('底图已导入');
     };
 
     this.loadImage = (url) => new Promise(resolve => {
@@ -304,6 +376,9 @@ Views.annotator = {
         bctx.drawImage(img, 0, 0);
         drop.style.display = 'none';
         box.style.display = 'block';
+        infoEl.hidden = false;
+        infoEl.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+        fitZoom();
         redraw();
         resolve();
       };
@@ -315,16 +390,27 @@ Views.annotator = {
       const doc = Store.insert('annots', { id: U.uid('annot'), title: '未命名批注', imageUrl: '', layers: [], asks: [], createdAt: U.now(), updatedAt: U.now() });
       this.currentId = doc.id;
       this.doc = doc;
+      titleInput.value = doc.title;
+      renderAsks();
       return doc;
     };
 
     this.saveDoc = U.debounce(() => {
       if (!this.doc) return;
+      this.doc.asks ||= [];
       Store.update('annots', this.doc.id, {
-        imageUrl: this.doc.imageUrl, layers: this.layers, title: this.doc.title,
+        imageUrl: this.doc.imageUrl, layers: this.layers, title: this.doc.title, asks: this.doc.asks,
       });
       renderAnnotList();
+      renderAsks();
     }, 600);
+
+    titleInput.onchange = () => {
+      if (!this.doc) return;
+      this.doc.title = titleInput.value.trim() || '未命名批注';
+      titleInput.value = this.doc.title;
+      this.saveDoc();
+    };
 
     // ---------- 导入入口 ----------
     container.querySelector('#btn-upload').onclick = container.querySelector('#drop-upload').onclick = () => {
@@ -338,7 +424,7 @@ Views.annotator = {
       if (url) await this.setImage(url);
     };
     container.querySelector('#btn-capture').onclick = container.querySelector('#drop-capture').onclick = () => this.captureQuestion();
-    const startScreenCapture = () => ScreenCapture.start({ onDone: dataUrl => this.setImage(dataUrl) });
+    const startScreenCapture = () => ScreenCapture.start({ onDone: dataUrl => this.setImage(dataUrl, { silent: true }) });
     container.querySelector('#btn-screen').onclick = container.querySelector('#drop-screen').onclick = startScreenCapture;
 
     // 拖拽导入
@@ -384,48 +470,74 @@ Views.annotator = {
     container.querySelector('#btn-copyimg').onclick = async () => {
       const c = composite();
       if (!c) return UI.toast('请先导入底图', 'warn');
-      try {
-        const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        UI.toast('已复制到剪贴板，可直接粘贴到笔记或聊天');
-      } catch { UI.toast('当前浏览器不支持复制图片，请用导出 PNG', 'warn'); }
+      const ok = await U.copyImage(c.toDataURL('image/png'));
+      UI.toast(ok ? '已复制到剪贴板，可直接粘贴到笔记或聊天' : '当前浏览器不支持复制图片，请用导出 PNG', ok ? 'success' : 'warn');
     };
 
     // ---------- 批注文档列表 ----------
     const renderAnnotList = () => {
       const listEl = container.querySelector('#annot-list');
-      const docs = Store.coll('annots');
-      if (!docs.length) { listEl.innerHTML = '<div class="muted">暂无批注文档</div>'; return; }
+      const q = (searchInput.value || '').trim().toLowerCase();
+      const docs = Store.coll('annots').filter(a => !q || (a.title || '').toLowerCase().includes(q));
+      if (!docs.length) {
+        listEl.innerHTML = `<div class="muted" style="font-size:12px">${q ? '没有匹配的批注文档' : '暂无批注文档'}</div>`;
+        return;
+      }
       listEl.innerHTML = docs.map(a => `
         <div class="annot-list-item ${a.id === this.currentId ? 'active' : ''}" data-id="${a.id}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-            <b class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${U.esc(a.title || '未命名')}</b>
-            <span class="chip">${a.layers?.length || 0} 层</span>
+          <div class="annot-list-row">
+            <div class="annot-list-main">
+              <b class="small">${U.esc(a.title || '未命名')}</b>
+              <div class="muted" style="font-size:11px">${U.fmt(a.updatedAt || a.createdAt)} · ${a.layers?.length || 0} 层${a.asks?.length ? ` · ${a.asks.length} 问` : ''}</div>
+            </div>
+            <div class="annot-list-ops">
+              <button class="btn btn-ghost btn-sm" data-act="rename" title="重命名">✎</button>
+              <button class="btn btn-ghost btn-sm" data-act="del" title="删除" style="color:var(--danger)">×</button>
+            </div>
           </div>
-          <div class="muted" style="font-size:11px">${U.fmt(a.updatedAt || a.createdAt)}</div>
         </div>`).join('');
       listEl.querySelectorAll('.annot-list-item').forEach(el => {
-        el.onclick = async () => {
-          await this.openDoc(el.dataset.id);
+        const id = el.dataset.id;
+        el.onclick = e => {
+          if (e.target.closest('[data-act]')) return;
+          this.openDoc(id);
+        };
+        el.querySelector('[data-act="rename"]').onclick = async e => {
+          e.stopPropagation();
+          const a = Store.find('annots', id);
+          const name = await UI.prompt('重命名批注文档', a?.title || '');
+          if (!name) return;
+          Store.update('annots', id, { title: name.trim() || '未命名批注' });
+          if (this.currentId === id) titleInput.value = name.trim() || '未命名批注';
           renderAnnotList();
         };
-        el.oncontextmenu = async e => {
-          e.preventDefault();
-          if (await UI.confirm('删除这份批注文档？', { danger: true })) {
-            Store.remove('annots', el.dataset.id);
-            if (this.currentId === el.dataset.id) { this.currentId = null; this.doc = null; }
-            renderAnnotList();
-            this.openDoc(Store.coll('annots')[0]?.id);
+        el.querySelector('[data-act="del"]').onclick = async e => {
+          e.stopPropagation();
+          const a = Store.find('annots', id);
+          if (!await UI.confirm(`删除批注「${U.stripHtml(a?.title || '未命名')}」？`, { danger: true })) return;
+          Store.remove('annots', id);
+          if (this.currentId === id) {
+            this.currentId = null; this.doc = null; this.imgEl = null;
+            box.style.display = 'none'; drop.style.display = 'flex';
+            infoEl.hidden = true; titleInput.value = '';
+            await this.openDoc(Store.coll('annots')[0]?.id);
           }
+          renderAnnotList();
         };
       });
     };
+    searchInput.oninput = renderAnnotList;
     container.querySelector('#btn-new-annot').onclick = async () => {
       const title = await UI.prompt('批注标题', '未命名批注');
+      if (!title) return;
       this.newDoc();
-      if (this.doc && title) this.doc.title = title;
+      this.doc.title = title.trim() || '未命名批注';
+      titleInput.value = this.doc.title;
       this.layers = []; this.history = []; this.future = [];
+      this.imgEl = null;
       box.style.display = 'none'; drop.style.display = 'flex';
+      infoEl.hidden = true;
+      this.saveDoc();
       renderAnnotList();
     };
 
@@ -436,15 +548,21 @@ Views.annotator = {
       this.doc = doc;
       this.layers = doc ? JSON.parse(JSON.stringify(doc.layers || [])) : [];
       this.history = []; this.future = [];
+      titleInput.value = doc?.title || '';
+      this.imgEl = null;
       if (doc?.imageUrl) await this.loadImage(doc.imageUrl);
-      else { box.style.display = 'none'; drop.style.display = 'flex'; }
+      else {
+        box.style.display = 'none'; drop.style.display = 'flex';
+        infoEl.hidden = true; zoomVal.textContent = '100%';
+      }
+      renderAsks();
       renderAnnotList();
     };
 
     // ---------- 圈选提问 ----------
     this.circleAsk = async () => {
       const L = this.layers.at(-1);
-      const q = prompt('你想问圈出的这块区域什么问题？');
+      const q = await UI.prompt('你想问圈出的这块区域什么问题？', '', '例如：这道题的考点是什么？');
       if (!q || !q.trim()) { this.layers.pop(); redraw(); this.saveDoc(); return; }
       const c = composite();
       if (!c) { this.layers.pop(); redraw(); return; }
@@ -459,17 +577,10 @@ Views.annotator = {
       catch (e) { UI.spinner(false); UI.toast(e.message, 'error'); return; }
       UI.spinner(false);
       const asks = (this.doc.asks ||= []);
-      asks.unshift({ q: q.trim(), shape: '椭圆', imageUrl: url, answer: result.html, demo: result.demo, time: U.now() });
+      const ask = { q: q.trim(), shape: '椭圆', imageUrl: url, answer: result.html, demo: result.demo, time: U.now() };
+      asks.unshift(ask);
       this.saveDoc();
-      UI.modal({
-        title: '圈选提问 · 答疑',
-      raw: true,
-        width: 640,
-        body: `<img src="${url}" style="max-width:100%;border-radius:8px;border:1px solid var(--line)">
-               <div class="ai-report" style="margin-top:12px">${result.html}</div>`,
-        actions: [{ label: '关闭' }],
-      });
-      Ktx.renderMath(document.querySelector('#modal-root'));
+      showAsk(ask);
     };
 
     // ---------- 截取题目（html2canvas） ----------
@@ -518,19 +629,33 @@ Views.annotator = {
       });
     };
 
+    // ---------- 快捷键 / 自适应 ----------
+    const onKey = e => {
+      if (!document.getElementById('annot-stage')) return;
+      if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? btnRedo.click() : btnUndo.click(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); btnRedo.click(); }
+    };
+    const onResize = () => { if (fitMode && this.imgEl) fitZoom(); };
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+
     // ---------- 初始化 ----------
     renderAnnotList();
     if (this.currentId) await this.openDoc(this.currentId);
-    // 从其他页面发起的截图：完成后自动落到新建批注文档
+    // 从其他页面发起的截图：完成后自动落到新建批注文档（复制提示已由截图模块给出）
     const pending = ScreenCapture.takePending();
     if (pending) {
       this.newDoc();
-      await this.setImage(pending);
+      await this.setImage(pending, { silent: true });
       renderAnnotList();
     }
 
     this._cleanup = () => {
       document.removeEventListener('paste', onPaste);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
       this._cleanup = null;
     };
   },

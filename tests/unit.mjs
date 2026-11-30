@@ -856,3 +856,28 @@ test('Agent 配置：设置页、顶栏、服务端与脚本接线（源码契�
   assert.ok(server.includes('"agentProfiles": []') && server.includes('cfg.setdefault("agentProfiles"'), '服务端应有默认值');
   assert.ok(readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes('/js/core/agent-profiles.js'), '页面应加载 Agent 配置模块');
 });
+
+test('批注页：缩放、标题、提问记录与文档操作（源码契约）', () => {
+  const src = readFileSync(path.join(ROOT, 'js/views/annotator.js'), 'utf8');
+  for (const s of ['annot-stage-bar', 'annot-zoom-fit', 'annot-zoom-val', 'annot-title-input', 'annot-asks', 'annot-search',
+    'data-act="rename"', 'data-act="del"', 'renderAsks', 'titleInput.onchange', 'U.copyImage']) {
+    assert.ok(src.includes(s), `批注页缺少 ${s}`);
+  }
+  assert.ok(src.includes("UI.prompt('输入批注文字'"), '文字批注应改用应用内弹窗');
+  assert.ok(src.includes("UI.prompt('你想问圈出的这块区域什么问题？'"), '圈选提问应改用应用内弹窗');
+  assert.ok(!/\bprompt\(/.test(src.replaceAll('UI.prompt(', '')), '不应再使用浏览器原生 prompt');
+  assert.match(src, /const onKey = e => \{[\s\S]{0,300}e\.shiftKey \? btnRedo\.click\(\) : btnUndo\.click\(\)/, '应支持 Ctrl+Z/Y');
+  const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  assert.ok(css.includes('.annot-stage-bar') && css.includes('.annot-ask-item') && css.includes('.chip[hidden]'), '样式应覆盖新增控件');
+});
+
+test('截图完成自动复制到剪贴板（源码契约）', () => {
+  const util = readFileSync(path.join(ROOT, 'js/core/util.js'), 'utf8');
+  assert.match(util, /async copyImage\(dataUrl\)/);
+  assert.ok(util.includes('ClipboardItem') && util.includes('new ClipboardItem({ \'image/png\': blob })'), '应写入 PNG 到剪贴板');
+  const capture = readFileSync(path.join(ROOT, 'js/core/screen-capture.js'), 'utf8');
+  assert.match(capture, /const copied = await U\.copyImage\(dataUrl\)/);
+  assert.ok(capture.includes('截图已完成并复制到剪贴板'), '完成时应提示已复制');
+  const annot = readFileSync(path.join(ROOT, 'js/views/annotator.js'), 'utf8');
+  assert.ok(annot.includes('this.setImage(dataUrl, { silent: true })'), '截图导入批注页不应重复提示');
+});

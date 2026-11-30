@@ -625,6 +625,19 @@ button.folder-item { width: 100%; }
 .annot-layout { display: flex; flex-direction: column; gap: 12px; height: calc(100vh - var(--topbar-h) - var(--view-pad) * 2); }
 .annot-main { display: grid; flex: 1; min-height: 0; }
 .annot-stage-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.annot-stage-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 0 2px 8px; }
+.annot-stage-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.annot-title-input { width: min(320px, 42vw); font-weight: 600; }
+.annot-stage-actions { display: flex; align-items: center; gap: 4px; }
+.annot-stage-actions .btn { min-width: 30px; padding: 0 7px; }
+.chip[hidden] { display: none; }
+.annot-list-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.annot-list-main { min-width: 0; }
+.annot-list-main b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.annot-list-ops { display: flex; gap: 2px; flex-shrink: 0; }
+.annot-ask-item { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); margin-bottom: 6px; cursor: pointer; }
+.annot-ask-item:hover { border-color: var(--primary); background: var(--primary-soft); }
+.annot-ask-item b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .annot-stage {
   flex: 1; overflow: auto; background: repeating-conic-gradient(#eceae2 0% 25%, #f6f4ee 0% 50%) 50% / 24px 24px;
   border: 1px solid var(--line); border-radius: var(--radius);

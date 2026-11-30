@@ -76,6 +76,16 @@ window.U = {
       });
   },
 
+  // 复制图片到剪贴板（dataURL → Blob）。localhost / https 下可用；失败返回 false 由调用方提示
+  async copyImage(dataUrl) {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false;
+    try {
+      const blob = await (await fetch(dataUrl)).blob();
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return true;
+    } catch { return false; }
+  },
+
   // 从 HTML 提取纯文本（用于相似度计算、搜索）
   stripHtml(html = '') {
     const d = document.createElement('div');
