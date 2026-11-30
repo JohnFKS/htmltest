@@ -971,6 +971,22 @@ try:
     raise AssertionError('其他平台 sk- Key 应被拦截')
 except A.AIProxyError as e:
     assert e.code == 'bad_key' and e.status == 401 and 'sk-or-v1-' in e.message
+# 429：区分平台额度耗尽 / 每分钟限流 / 上游 provider 限流
+assert '今日额度已用完' in A.rate_limit_hint({'X-RateLimit-Remaining':'0','X-RateLimit-Limit':'50'}, {}, 'Rate limit exceeded')
+assert '每分钟限流' in A.rate_limit_hint({'X-RateLimit-Limit':'50'}, {}, 'Rate limit exceeded')
+assert '上游服务商限流' in A.rate_limit_hint({}, {'provider_code':'429'}, 'Provider returned error')
+assert A.upstream_meta('{"error":{"code":429,"message":"Provider returned error","metadata":{"provider_code":429}}}')['provider_code'] == 429
+class _Resp:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return b'{"data":{"label":"k","is_free_tier":false,"free_model_daily_requests":{"used":12,"limit":50,"remaining":38},"limit_remaining":9.5}}'
+orig_open = A.urllib.request.urlopen
+A.urllib.request.urlopen = lambda *a, **k: _Resp()
+try:
+    q = A.openrouter_quota({'ai': dict(orr)})
+    assert q['freeDaily'] == {'used':12,'limit':50,'remaining':38} and q['creditsRemaining'] == 9.5
+finally:
+    A.urllib.request.urlopen = orig_open
 import base64, socket
 img = 'data:image/png;base64,' + base64.b64encode(b'png').decode()
 img_msgs = [{'role':'user','content':[{'type':'text','text':'看图'},{'type':'image_url','image_url':{'url':img}}]}]
@@ -1032,4 +1048,23 @@ test('settings：OpenRouter 401 诊断（本地 Key 预检 + 强制 Bearer + 错
   const agents = readFileSync(path.join(ROOT, 'ai_providers.py'), 'utf8');
   assert.ok(agents.includes('def is_openrouter') && agents.includes('def upstream_error'), '代理层应有 OpenRouter 识别与错误解析');
   assert.ok(agents.includes('bad_key'), 'Key 格式错误应返回明确 code');
+});
+
+test('OpenRouter 429：区分平台额度/每分钟限流与上游 provider 限流，并提供额度查询', () => {
+  const providers = readFileSync(path.join(ROOT, 'ai_providers.py'), 'utf8');
+  for (const s of ['def upstream_meta', 'def rate_limit_hint', 'X-RateLimit-Remaining', 'provider_code',
+                   '今日额度已用完', '上游服务商限流', '每分钟限流', 'def openrouter_quota', 'free_model_daily_requests']) {
+    assert.ok(providers.includes(s), `代理层缺少 ${s}`);
+  }
+  const server = readFileSync(path.join(ROOT, 'server.py'), 'utf8');
+  assert.ok(server.includes('/api/ai/quota') && server.includes('openrouter_quota'), '服务端应有额度查询路由');
+  const api = readFileSync(path.join(ROOT, 'js/core/api.js'), 'utf8');
+  assert.ok(api.includes("aiQuota() { return this._get('/api/ai/quota'); }"), '前端应封装额度查询');
+  const settings = readFileSync(path.join(ROOT, 'js/views/settings.js'), 'utf8');
+  assert.ok(settings.includes('Api.aiQuota()') && settings.includes('免费模型今日剩余'), '诊断应展示今日剩余额度');
+  assert.ok(settings.includes('Provider returned error') && settings.includes('e3.code === \'rate_limited\''), '429 应给出专属排查提示');
+  const chat = readFileSync(path.join(ROOT, 'js/core/note-chat.js'), 'utf8');
+  assert.ok(chat.includes('今日额度已用完：重试无效') && chat.includes('上游服务商限流或繁忙'), '对话错误提示应区分额度耗尽与上游限流');
+  const readme = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes('20 次/分钟') && readme.includes('1000 次'), 'README 应写明免费模型限流规则');
 });

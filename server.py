@@ -155,7 +155,7 @@ def load_db():
     return json.loads(json.dumps(DEFAULT_DB, ensure_ascii=False))
 
 
-from ai_providers import AIProxyError, proxy_ai  # noqa: E402
+from ai_providers import AIProxyError, proxy_ai, openrouter_quota  # noqa: E402
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -226,6 +226,18 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/config":
             with _io_lock:
                 return self.send_json({"config": load_json(CONFIG_PATH, DEFAULT_CONFIG)})
+        if path == "/api/ai/quota":
+            try:
+                return self.send_json(openrouter_quota(load_json(CONFIG_PATH, DEFAULT_CONFIG)))
+            except AIProxyError as e:
+                return self.send_json({
+                    "error": e.message, "code": e.code, "status": e.status, "retryable": e.retryable,
+                }, e.status)
+            except Exception as e:  # noqa: BLE001
+                return self.send_json({
+                    "error": f"查询额度失败：{type(e).__name__}: {str(e)[:200]}",
+                    "code": "quota_error", "status": 500, "retryable": False,
+                }, 500)
         if path == "/api/backups":
             items = []
             for p in sorted(BACKUP_DIR.glob("db-*.json"), reverse=True):

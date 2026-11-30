@@ -822,9 +822,16 @@ window.NoteChat = (() => {
       const timeout = e.code === 'timeout' || e.name === 'TimeoutError' || /超时|timed out/i.test(msg);
       const rate = e.code === 'rate_limited' || /429|rate.limit/i.test(msg);
       const badRequest = /Invalid provider request|上游 API 错误 (400|404)|tool|unsupported/i.test(msg);
+      const dailyCap = /今日额度已用完|每日额度|X-RateLimit/i.test(msg);
+      const providerRate = /Provider returned error|上游服务商限流|provider_code/i.test(msg);
+      const rateHint = dailyCap
+        ? '免费模型今日额度已用完：重试无效，请等 UTC 00:00 重置、累计充值满 $10 提升到 1000 次/日，或切换到付费模型 / 其他免费源。'
+        : providerRate
+          ? '上游服务商限流或繁忙：OpenRouter 已自动换 provider 仍失败，可稍后重试、增加自动重试次数，或在高级设置的 extraBody 里配置备用模型 models 数组 / 放宽 provider 路由。'
+          : '触发限流：免费模型 20 次/分钟、50 次/日（累计充值满 $10 为 1000 次/日），按账号全局计算、多开 Key 无效；请放慢发送频率并稍后重试。';
       const hint = timeout
         ? '上游读取超时：可在「设置 → 大模型 API → 兼容性与高级设置」增大读取超时、增加自动重试；推理模型建议关闭 temperature 或缩短上下文。'
-        : rate ? '上游限流：请稍后重试，或在设置中增加自动重试次数。'
+        : rate ? rateHint
           : badRequest ? '上游拒绝了请求格式。系统已自动尝试简化请求重试；若仍失败，请核对接口协议（OpenAI / Azure / Anthropic / Gemini）、Base URL 与模型名。'
             : '';
       insert({

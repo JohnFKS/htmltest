@@ -370,13 +370,29 @@ Views.settings = {
       renderProfiles();
       const out = container.querySelector('#ai-test-result');
       const lines = [];
+      const flush = extra => { out.innerHTML = lines.concat(extra || []).join('<br>'); };
+      flush(['诊断中…']);
       if (isOpenRouter(Store.config.ai.baseUrl)) {
         lines.push('<span style="color:var(--ink-2)">平台识别：OpenRouter · 认证已强制为 Authorization: Bearer</span>');
         const p = keyProblem(Store.config.ai.apiKey);
         const c = p.startsWith('✓') ? 'var(--good)' : (p.startsWith('·') ? 'var(--warn)' : 'var(--danger)');
         lines.push(`<span style="color:${c}">${U.esc(p)}</span>`);
+        flush(['查询额度中…']);
+        try {
+          const q = await Api.aiQuota();
+          const f = q.freeDaily || {};
+          const remain = Number(f.remaining);
+          const cap = Number(f.limit);
+          const qc = Number.isFinite(remain) && remain <= 0 ? 'var(--danger)'
+            : (Number.isFinite(remain) && remain <= 5 ? 'var(--warn)' : 'var(--good)');
+          lines.push(`<span style="color:${qc}">免费模型今日剩余 ${U.esc(String(f.remaining ?? '?'))}/${U.esc(String(f.limit ?? '?'))} 次 · 20 次/分钟 · UTC 00:00 重置${Number.isFinite(cap) && cap >= 1000 ? '（已达充值档）' : '（未达 $10 充值档）'}</span>`);
+          if (Number.isFinite(remain) && remain <= 0) {
+            lines.push('<span style="color:var(--warn)">今日额度已用完：此时重试无效，请等 UTC 00:00 重置、充值提升到 1000 次/日，或换用付费模型。</span>');
+          }
+        } catch (qe) {
+          lines.push(`<span style="color:var(--warn)">⚠ 额度查询失败：${U.esc(qe.message)}</span>`);
+        }
       }
-      const flush = extra => { out.innerHTML = lines.concat(extra || []).join('<br>'); };
       flush(['请求中…']);
       try {
         const r = await Api.aiChat({ messages: [{ role: 'user', content: '只回复四个字：连接成功' }], temperature: 0 });
@@ -397,6 +413,8 @@ Views.settings = {
         lines.push(`<span style="color:var(--danger)">✗ [${U.esc(tag)}] ${U.esc(msg)}</span>`);
         if (/401|403|credential|api key|unauthorized|bad_key/i.test(msg) || e3.code === 'bad_key') {
           lines.push('<span style="color:var(--warn)">排查：① Key 是否以 sk-or-v1- 开头且未删除/过期；② 是否用 Bearer 头（api-key 头 OpenRouter 不认）；③ 复制时别带引号/空格；④ SDK 是否回退到了 OPENAI_API_KEY。</span>');
+        } else if (e3.code === 'rate_limited' || /429|rate limit|provider returned error/i.test(msg)) {
+          lines.push('<span style="color:var(--warn)">排查：免费模型 20 次/分钟、50 次/日（累计充值满 $10 为 1000 次/日），按账号全局计算、多开 Key 无效；"Provider returned error" 多是上游 provider 限流，OpenRouter 已自动换 provider 仍失败，可稍后重试或在 extraBody 配置备用模型 models / 放宽 provider 路由；今日额度为 0 时重试无用。</span>');
         } else if (/402|credit|余额/i.test(msg)) {
           lines.push('<span style="color:var(--warn)">排查：这是额度不足，不是认证失败，请检查账户余额与该 Key 的 credit limit。</span>');
         }

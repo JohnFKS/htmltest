@@ -60,6 +60,57 @@ def upstream_error(text, api_key=""):
     return sanitize(code, api_key)[:60], sanitize(message, api_key)[:300]
 
 
+def upstream_meta(text):
+    """提取 OpenRouter 错误 metadata：error_type / provider_code / limit_source / remedy_hint。"""
+    try:
+        obj = json.loads(text)
+        err = obj.get("error") if isinstance(obj, dict) else None
+        meta = err.get("metadata") if isinstance(err, dict) else None
+        return dict(meta) if isinstance(meta, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def rate_limit_hint(headers, meta, message, api_key=""):
+    """区分平台限流（含 X-RateLimit-*）与上游 provider 限流，给出可操作的处置说明。"""
+    hdr = {k.lower(): v for k, v in (headers or {}).items()}
+    limit = str(hdr.get("x-ratelimit-limit") or "")
+    remaining = str(hdr.get("x-ratelimit-remaining") or "")
+    reset = str(hdr.get("x-ratelimit-reset") or "")
+    retry_after = str(hdr.get("retry-after") or "")
+    provider_code = str(meta.get("provider_code") or "")
+    parts = []
+    if remaining == "0" or meta.get("error_type") == "daily_limit_exceeded":
+        when = ""
+        if reset.isdigit():
+            try:
+                when = f"，约 {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(int(reset) / 1000))} 重置"
+            except (ValueError, OverflowError, OSError):
+                pass
+        parts.append(
+            f"OpenRouter 免费模型今日额度已用完（剩余 0/{limit or '每日上限'}{when}）。"
+            "每日额度按账号全局计算，多开 API Key 无效；UTC 00:00 重置，或累计充值满 10 美元提升到 1000 次/日，"
+            "也可改用付费模型（无平台级请求上限）。此时重试无用。"
+        )
+    elif provider_code or "provider" in str(message).lower():
+        parts.append(
+            f"上游服务商限流或繁忙（provider_code={provider_code or '未提供'}，即 “Provider returned error”）。"
+            "OpenRouter 已自动尝试同模型其他 provider 仍失败；可稍后重试、增加自动重试次数，"
+            "或在 extraBody 里配置备用模型 models 数组 / 放宽 provider 路由。"
+        )
+    elif limit or remaining:
+        parts.append(
+            "OpenRouter 免费模型每分钟限流（20 次/分钟，平台级、按账号计算）：请放慢发送频率，稍后再试。"
+        )
+    else:
+        parts.append(
+            "触发限流：免费模型为 20 次/分钟、50 次/日（累计充值满 10 美元为 1000 次/日）。请稍后重试。"
+        )
+    if retry_after:
+        parts.append(f"上游要求 {retry_after} 秒后重试。")
+    return sanitize(" ".join(parts), api_key)[:500]
+
+
 def chat_text(value):
     """把 message.content 归一为文本（字符串 / 内容块 / 对象）。"""
     if value is None:
@@ -468,12 +519,17 @@ def post_json(url, headers, body, ai):
             raw_err = e.read().decode("utf-8", errors="replace")
             detail = sanitize(raw_err, api_key)
             ec, em = upstream_error(raw_err, api_key)
-            retryable = e.code == 429 or 500 <= e.code < 600
+            meta = upstream_meta(raw_err)
+            hdr = dict(e.headers.items()) if e.headers else {}
+            # X-RateLimit-Remaining=0 表示平台级额度耗尽：重试无用，直接告知重置时间。
+            quota_exhausted = e.code == 429 and str(hdr.get("X-RateLimit-Remaining") or "") == "0"
+            in_flight = e.code == 402 and meta.get("reason") == "in_flight_budget_exhausted"
+            retryable = (e.code == 429 and not quota_exhausted) or in_flight or 500 <= e.code < 600
             if retryable and attempt < retries:
                 wait = min(4.0, 0.6 * (2 ** attempt))
-                if e.code == 429:
+                if e.code in (429, 402) and hdr.get("Retry-After"):
                     try:
-                        wait = min(8.0, max(wait, float(e.headers.get("Retry-After") or 0)))
+                        wait = min(8.0, max(wait, float(hdr["Retry-After"])))
                     except (TypeError, ValueError):
                         pass
                 time.sleep(wait)
@@ -484,12 +540,16 @@ def post_json(url, headers, body, ai):
             if ec:
                 msg += f"（{ec}）"
             msg += f"：{em or detail}"
-            if e.code in (401, 403):
+            if e.code == 429:
+                msg += "。" + rate_limit_hint(hdr, meta, em or detail, api_key)
+            elif e.code in (401, 403):
                 msg += "。请确认 Key 已正确传入、未删除/过期，且只用 Bearer 认证；不要把 Key 写进 URL。"
                 if is_openrouter(ai.get("baseUrl")):
                     msg += " OpenRouter 要求 Authorization: Bearer sk-or-v1-…，api-key 请求头不会被识别。"
             elif e.code == 402:
                 msg += "。额度不足不是认证失败：请检查账户余额与该 Key 的 credit limit。"
+                if in_flight:
+                    msg += " 本次属于 in-flight spending budget 暂时占满，可按 Retry-After 稍后重试。"
             raise AIProxyError(msg, code, e.code, retryable)
         except (socket.timeout, TimeoutError) as e:
             if attempt < retries:
@@ -550,3 +610,36 @@ def proxy_ai(payload, cfg, kind):
         else:
             raise
     return normalize_chat_response(raw, _provider(ai)) if kind == "chat" else normalize_embed_response(raw, _provider(ai))
+
+
+def openrouter_quota(cfg):
+    """查询 OpenRouter Key 的额度与免费模型每日剩余次数（GET /api/v1/key）。"""
+    ai = dict(cfg.get("ai") or {})
+    if not is_openrouter(ai.get("baseUrl")):
+        raise AIProxyError("仅 OpenRouter 接口支持查询额度", "unsupported", 400)
+    if not ai.get("apiKey"):
+        raise AIProxyError("未配置 API Key，无法查询额度", "bad_config", 400)
+    key = str(ai["apiKey"]).strip().strip('"').strip("'").strip()
+    ai["apiKey"] = key
+    ai["baseUrl"] = "https://openrouter.ai/api/v1"  # 确保 build_headers 走 Bearer
+    try:
+        req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers=build_headers(ai), method="GET")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            obj = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="replace")
+        _, em = upstream_error(raw, key)
+        raise AIProxyError(f"查询额度失败：上游 API 错误 {e.code}：{em or sanitize(raw, key)}",
+                           "quota_error", e.code, e.code == 429)
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ValueError) as e:
+        raise AIProxyError(f"查询额度失败：{sanitize(e, key)}", "network", 502, True)
+    data = obj.get("data") if isinstance(obj, dict) else None
+    if not isinstance(data, dict):
+        raise AIProxyError("额度响应结构异常", "bad_response", 502)
+    free = data.get("free_model_daily_requests") or {}
+    return {
+        "keyLabel": str(data.get("label") or "")[:80],
+        "isFreeTier": bool(data.get("is_free_tier")),
+        "freeDaily": {k: free.get(k) for k in ("used", "limit", "remaining") if k in free},
+        "creditsRemaining": data.get("limit_remaining"),
+    }
