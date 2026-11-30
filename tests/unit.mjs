@@ -1104,22 +1104,27 @@ test('设置页：分区导航 + 宽卡两列网格布局（源码契约）', ()
   assert.ok(src.includes('scrollIntoView({ behavior: \'smooth\', block: \'start\' })'), '应使用 scrollIntoView 跳转');
   assert.ok(src.includes("window.removeEventListener('scroll', onSettingsScroll)"), '视图销毁时应解绑滚动监听');
   assert.ok(src.indexOf('id="settings-data"') < src.indexOf('id="settings-prompts"'), '提示词卡片应在数据卡片之后，保证两列对称');
-  for (const id of ['model-list', 'agent-profile-list', 'prompts']) {
+  for (const id of ['model-list', 'agent-profile-list', 'prompts', 'backup-list']) {
     assert.ok(src.includes(`id="${id}" class="settings-scroll`), `${id} 应在卡片内部滚动`);
   }
+  assert.ok(src.includes('class="settings-two-col"') && (src.match(/class="settings-col"/g) || []).length === 2,
+            '普通卡片应拆成两列独立堆叠，避免拉伸留白');
+  assert.ok(/const sim = \{\s*wJaccard: 0\.4[\s\S]{0,200}\.\.\.\(cfg\.similarity \|\| \{\}\)/.test(src),
+            '相似度参数应补默认值，避免显示 undefined');
   assert.ok(src.includes('id="prompts-expand"') && src.includes('id="prompts-collapse"'), '提示词列表应支持一键展开/收起');
   assert.ok(src.includes('this._cleanup?.();'), '重绘前应先解绑全局监听');
   const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
   assert.ok(/\.settings-nav \{[\s\S]{0,180}position: sticky; top: var\(--topbar-h\)/.test(css), '分区导航应吸顶');
   for (const s of ['.settings-nav button', '.settings-nav button.active',
-                   '.settings-grid > .card.card-wide', '.settings-grid .form-row { flex-wrap: wrap; }',
-                   '.settings-grid > .card + .card { margin-top: 0; }',
-                   '.settings-grid > .card > .card-title']) {
+                   '.settings-grid .card.card-wide', '.settings-grid .form-row { flex-wrap: wrap; }',
+                   '.settings-grid .card + .card { margin-top: 0; }',
+                   '.settings-grid .card > .card-title',
+                   '.settings-two-col {', '.settings-col {']) {
     assert.ok(css.includes(s), `样式缺少 ${s}`);
   }
   for (const s of ['.settings-scroll {', 'overscroll-behavior: contain',
                    '.model-scroll { max-height: 440px; }', '.profile-scroll { max-height: 360px; }',
-                   '.prompts-scroll { max-height: 540px; }']) {
+                   '.prompts-scroll { max-height: 540px; }', '.backup-scroll { max-height: 200px; }']) {
     assert.ok(css.includes(s), `样式缺少内部滚动规则 ${s}`);
   }
 });

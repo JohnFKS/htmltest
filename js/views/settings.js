@@ -7,7 +7,12 @@ Views.settings = {
     this._cleanup?.();
     this._cleanup = null;
     const cfg = Store.config;
-    const ai = cfg.ai, sim = cfg.similarity;
+    const ai = cfg.ai;
+    // 配置里 similarity 可能为空对象，补默认值避免滑块显示 undefined（算法层本身已有回退）
+    const sim = {
+      wJaccard: 0.4, wTfidf: 0.4, wKeyword: 0.2, recallTopK: 5,
+      autoMergeConfidence: 0.8, demoThreshold: 0.55, ...(cfg.similarity || {}),
+    };
     const imp = cfg.import || ImportDedupe.DEFAULTS;
     container.innerHTML = `
       <h1 class="page-title">设置</h1>
@@ -16,8 +21,8 @@ Views.settings = {
         <button type="button" data-target="settings-ai" class="active">🤖 大模型</button>
         <button type="button" data-target="settings-agents">🧭 Agent</button>
         <button type="button" data-target="settings-sim">📐 相似度</button>
-        <button type="button" data-target="settings-import">📥 导入</button>
         <button type="button" data-target="settings-data">💾 数据</button>
+        <button type="button" data-target="settings-import">📥 导入</button>
         <button type="button" data-target="settings-prompts">✍️ 提示词</button>
       </nav>
       <div class="settings-grid">
@@ -119,6 +124,8 @@ Views.settings = {
           <div class="field-hint" id="ai-test-result"></div>
         </div>
 
+        <div class="settings-two-col">
+          <div class="settings-col">
         <!-- Agent 配置管理 -->
         <div class="card" id="settings-agents">
           <div class="card-title">🧭 Agent 配置管理 <span class="chip" id="agent-count">${AgentProfiles.all().length}</span></div>
@@ -133,6 +140,29 @@ Views.settings = {
           <div id="agent-profile-list" class="settings-scroll profile-scroll"></div>
         </div>
 
+        <!-- 数据管理（与右列两张卡高度接近，减少底部空白） -->
+        <div class="card" id="settings-data">
+          <div class="card-title">💾 数据管理</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" id="data-export">导出全部数据（JSON）</button>
+            <button class="btn" id="data-export-img">导出（含图片内嵌）</button>
+            <button class="btn" id="data-import">导入备份</button>
+            <button class="btn btn-danger" id="data-clear">清空全部数据</button>
+          </div>
+          <div class="field-hint">数据存储在 data/db.json + data/images/；导出含图片的备份体积较大，导入时自动重建图片文件</div>
+          <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
+            <div class="field-label">自动备份（每次保存前留存，最多 5 份 + 上一次完好状态；主文件损坏时自动尝试恢复）</div>
+            <div id="backup-list" class="settings-scroll backup-scroll muted" style="font-size:13px;margin:6px 0">加载中…</div>
+            <button class="btn btn-sm" id="backup-refresh">刷新备份列表</button>
+          </div>
+          <div class="field" style="margin-top:12px">
+            <label class="field-label">OCR（预留，暂未实现）</label>
+            <label class="checkbox-row" style="opacity:.5"><input type="checkbox" disabled><span>启用本地 OCR 识别手写/照片作答（后续可接 PaddleOCR）</span></label>
+          </div>
+        </div>
+
+          </div>
+          <div class="settings-col">
         <!-- 相似度参数 -->
         <div class="card" id="settings-sim">
           <div class="card-title">📐 相似度算法参数</div>
@@ -166,24 +196,6 @@ Views.settings = {
           <div class="field-hint">阈值偏高更保守（只合并几乎相同的），偏低更容易把不同内容并到一起。不确定时可先关闭自动合并，仅保留精确查重。</div>
         </div>
 
-        <!-- 数据管理（与导入查重并排，保持两列对称） -->
-        <div class="card" id="settings-data">
-          <div class="card-title">💾 数据管理</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn" id="data-export">导出全部数据（JSON）</button>
-            <button class="btn" id="data-export-img">导出（含图片内嵌）</button>
-            <button class="btn" id="data-import">导入备份</button>
-            <button class="btn btn-danger" id="data-clear">清空全部数据</button>
-          </div>
-          <div class="field-hint">数据存储在 data/db.json + data/images/；导出含图片的备份体积较大，导入时自动重建图片文件</div>
-          <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
-            <div class="field-label">自动备份（每次保存前留存，最多 5 份 + 上一次完好状态；主文件损坏时自动尝试恢复）</div>
-            <div id="backup-list" class="muted" style="font-size:13px;margin:6px 0">加载中…</div>
-            <button class="btn btn-sm" id="backup-refresh">刷新备份列表</button>
-          </div>
-          <div class="field" style="margin-top:12px">
-            <label class="field-label">OCR（预留，暂未实现）</label>
-            <label class="checkbox-row" style="opacity:.5"><input type="checkbox" disabled><span>启用本地 OCR 识别手写/照片作答（后续可接 PaddleOCR）</span></label>
           </div>
         </div>
 

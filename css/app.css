@@ -866,11 +866,14 @@ button.folder-item { width: 100%; }
   color: var(--primary); background: var(--primary-soft); border-color: var(--primary);
   font-weight: 600; box-shadow: 0 0 0 2px rgba(45, 106, 79, .10);
 }
-.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-.settings-grid > .card { min-width: 0; scroll-margin-top: calc(var(--topbar-h) + 74px); display: flex; flex-direction: column; }
-.settings-grid > .card + .card { margin-top: 0; }
-.settings-grid > .card.card-wide { grid-column: 1 / -1; }
-.settings-grid > .card > .card-title { padding-bottom: 9px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.settings-grid .card { min-width: 0; scroll-margin-top: calc(var(--topbar-h) + 74px); display: flex; flex-direction: column; }
+.settings-grid .card + .card { margin-top: 0; }
+.settings-grid .card.card-wide { grid-column: 1 / -1; }
+/* 两列各自独立堆叠：短卡片不会被同排长卡片拉伸出大片空白 */
+.settings-two-col { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.settings-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.settings-grid .card > .card-title { padding-bottom: 9px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
 .settings-grid .form-row { flex-wrap: wrap; }
 .settings-grid .form-row > * { flex: 1 1 260px; min-width: 0; }
 /* 长列表在卡片内部滚动，不再把整页撑得很长；滚动不冒泡到页面 */
@@ -886,6 +889,7 @@ button.folder-item { width: 100%; }
 .model-scroll { max-height: 440px; }
 .profile-scroll { max-height: 360px; }
 .prompts-scroll { max-height: 540px; }
+.backup-scroll { max-height: 200px; }
 .prompts-scroll .prompt-item:last-child { margin-bottom: 0; }
 .profile-scroll .agent-profile-row:last-child { margin-bottom: 0; }
 .model-scroll .agent-profile-row:last-child { margin-bottom: 0; }
@@ -1335,4 +1339,5 @@ input[type="range"] { accent-color: var(--primary); width: 100%; }
   .help-doc table, .help-doc .sim-table { display: block; overflow-x: auto; }
   .settings-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings-two-col { grid-template-columns: minmax(0, 1fr); }
 }
