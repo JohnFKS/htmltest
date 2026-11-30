@@ -873,6 +873,22 @@ button.folder-item { width: 100%; }
 .settings-grid > .card > .card-title { padding-bottom: 9px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
 .settings-grid .form-row { flex-wrap: wrap; }
 .settings-grid .form-row > * { flex: 1 1 260px; min-width: 0; }
+/* 长列表在卡片内部滚动，不再把整页撑得很长；滚动不冒泡到页面 */
+.settings-scroll {
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
+  padding-right: 6px;
+}
+.settings-scroll::-webkit-scrollbar { width: 8px; }
+.settings-scroll::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 8px; }
+.settings-scroll::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
+.settings-scroll::-webkit-scrollbar-track { background: transparent; }
+.model-scroll { max-height: 440px; }
+.profile-scroll { max-height: 360px; }
+.prompts-scroll { max-height: 540px; }
+.prompts-scroll .prompt-item:last-child { margin-bottom: 0; }
+.profile-scroll .agent-profile-row:last-child { margin-bottom: 0; }
+.model-scroll .agent-profile-row:last-child { margin-bottom: 0; }
 .prompt-item { border: 1px solid var(--line); border-radius: var(--radius-sm); margin-bottom: 12px; overflow: hidden; }
 .prompt-head { display: flex; justify-content: space-between; align-items: center; padding: 9px 14px; background: var(--surface-2); cursor: pointer; }
 .prompt-head:hover { background: var(--line); }

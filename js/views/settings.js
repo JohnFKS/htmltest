@@ -3,6 +3,9 @@ window.Views = window.Views || {};
 
 Views.settings = {
   render(container) {
+    // 提示词保存/重置会调用 this.render 重绘，先解绑上一轮的滚动监听，避免累积。
+    this._cleanup?.();
+    this._cleanup = null;
     const cfg = Store.config;
     const ai = cfg.ai, sim = cfg.similarity;
     const imp = cfg.import || ImportDedupe.DEFAULTS;
@@ -73,7 +76,7 @@ Views.settings = {
               <label class="checkbox-row"><input type="checkbox" id="model-tools" checked><span>仅支持工具调用（Agent 编辑模式需要）</span></label>
               <label class="checkbox-row"><input type="checkbox" id="model-vision"><span>仅支持图片输入</span></label>
               <div class="field-hint" id="model-list-info">展开后自动拉取；免费模型受 20 次/分钟与每日额度限制，支持工具调用的免费模型更适合 Agent。</div>
-              <div id="model-list"></div>
+              <div id="model-list" class="settings-scroll model-scroll"></div>
             </div>
           </details>
           <div class="form-row">
@@ -127,7 +130,7 @@ Views.settings = {
             <button class="btn btn-sm" id="agent-export">导出全部</button>
             <button class="btn btn-sm" id="agent-free-reset">恢复免费源</button>
           </div>
-          <div id="agent-profile-list"></div>
+          <div id="agent-profile-list" class="settings-scroll profile-scroll"></div>
         </div>
 
         <!-- 相似度参数 -->
@@ -186,8 +189,13 @@ Views.settings = {
 
         <!-- 提示词（内容最长，独占整行收尾） -->
         <div class="card card-wide" id="settings-prompts">
-          <div class="card-title">✍️ 提示词（全部可编辑，调参即改这里）</div>
-          <div id="prompts"></div>
+          <div class="card-title">✍️ 提示词（全部可编辑，调参即改这里）
+            <span style="margin-left:auto;display:flex;gap:6px">
+              <button class="btn btn-ghost btn-sm" id="prompts-expand" type="button">全部展开</button>
+              <button class="btn btn-ghost btn-sm" id="prompts-collapse" type="button">全部收起</button>
+            </span>
+          </div>
+          <div id="prompts" class="settings-scroll prompts-scroll"></div>
         </div>
       </div>`;
 
@@ -593,6 +601,8 @@ Views.settings = {
       </div>`;
     }).join('');
     promptsEl.querySelectorAll('.prompt-head').forEach(h => h.onclick = () => h.parentElement.classList.toggle('open'));
+    container.querySelector('#prompts-expand').onclick = () => promptsEl.querySelectorAll('.prompt-item').forEach(i => i.classList.add('open'));
+    container.querySelector('#prompts-collapse').onclick = () => promptsEl.querySelectorAll('.prompt-item').forEach(i => i.classList.remove('open'));
     promptsEl.querySelectorAll('[data-save]').forEach(btn => btn.onclick = async () => {
       const key = btn.dataset.save;
       Store.setPrompt(key, promptsEl.querySelector(`[data-ta="${key}"]`).value);
