@@ -881,3 +881,20 @@ test('截图完成自动复制到剪贴板（源码契约）', () => {
   const annot = readFileSync(path.join(ROOT, 'js/views/annotator.js'), 'utf8');
   assert.ok(annot.includes('this.setImage(dataUrl, { silent: true })'), '截图导入批注页不应重复提示');
 });
+
+test('笔记页：工具栏可折叠、专注模式与正文最大化（源码契约）', () => {
+  const src = readFileSync(path.join(ROOT, 'js/views/notes.js'), 'utf8');
+  for (const id of ['note-editor-top', 'note-head-actions', 'note-head-toggle', 'note-toolbar-toggle', 'note-focus-toggle', 'note-side-toggle']) {
+    assert.ok(src.includes(id), `笔记页缺少 ${id}`);
+  }
+  assert.match(src, /readPref\(PREF\.head, true\)/, '文档操作栏默认收起以放大正文');
+  assert.match(src, /readPref\(PREF\.format, false\)/, '格式工具栏默认可见但可折叠');
+  assert.match(src, /const applyToolPrefs = \(\) => \{[\s\S]{0,600}focus-mode/, '折叠状态应同步到 DOM');
+  assert.ok(src.includes('writePref(PREF.focus, focusMode)'), '专注模式应持久化');
+  assert.ok(src.includes('this._panes?.toggle()'), '应支持一键折叠笔记列表');
+  const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  for (const sel of ['.note-head-actions.collapsed', '.editor-toolbar.collapsed', '.note-editor-top.focus-mode', '.note-tool-toggle.on']) {
+    assert.ok(css.includes(sel), `样式缺少 ${sel}`);
+  }
+  assert.match(css, /\.editor-area \{\s*\n\s*flex: 1; overflow-y: auto; padding: 18px clamp\(/, '正文区域应更宽松');
+});

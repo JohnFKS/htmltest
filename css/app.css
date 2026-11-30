@@ -336,8 +336,16 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 /* 工具栏固定在编辑区顶部：父容器 .notes-editor 不滚动（仅 editor-area 内部滚动），
    position:sticky + top:非0 会被偏移到顶栏下方并盖住正文首行，故这里用 static 保持文档流 */
 .note-editor-top { position: static; z-index: 5; background: var(--bg); padding-bottom: 2px; flex: 0 0 auto; }
-.note-editor-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.note-editor-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.note-tool-toggle { flex: 0 0 auto; font-size: 12px; padding: 0 8px; }
+.note-tool-toggle.on { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
 .note-head-actions { display: flex; flex: 1 1 320px; min-width: 0; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.note-head-actions.collapsed,
+.editor-toolbar.collapsed,
+.note-editor-top.focus-mode .note-head-actions,
+.note-editor-top.focus-mode .editor-toolbar { display: none; }
+.note-editor-top.focus-mode { padding-bottom: 0; }
+.note-editor-top.focus-mode .note-editor-head { margin-bottom: 6px; }
 .note-head-sep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
 .btn-xs { padding: 2px 8px; font-size: 11.5px; }
 .btn.danger { color: var(--danger); }
@@ -481,7 +489,7 @@ button.folder-item { width: 100%; }
 }
 .version-ops { display: flex; flex: 0 0 auto; gap: 6px; }
 .editor-area {
-  flex: 1; overflow-y: auto; padding: 22px 26px;
+  flex: 1; overflow-y: auto; padding: 18px clamp(14px, 3vw, 36px) 34px;
   background: var(--surface); border: 1px solid var(--line);
   border-radius: 0 0 var(--radius-sm) var(--radius-sm);
   outline: none; min-height: 0;

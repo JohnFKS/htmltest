@@ -270,10 +270,14 @@ Views.notes = {
           <div id="note-list"></div>
         </div>
         <div class="notes-editor" data-pane="main">
-          <div class="note-editor-top">
+          <div class="note-editor-top" id="note-editor-top">
             <div class="note-editor-head">
               <input class="note-title-input" id="note-title" placeholder="笔记标题…">
-              <div class="note-head-actions">
+              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-side-toggle" title="折叠 / 展开笔记列表">${Icon.svg('list', 14)} 列表</button>
+              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-head-toggle" title="展开 / 收起文档操作按钮">⋯ 操作</button>
+              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-toolbar-toggle" title="展开 / 收起格式工具栏">≡ 格式</button>
+              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-focus-toggle" title="专注模式：隐藏全部工具栏，最大化正文区域">${Icon.svg('details', 14)} 专注</button>
+              <div class="note-head-actions" id="note-head-actions">
                 <button class="btn btn-ghost btn-sm" id="note-pin" title="置顶当前笔记（置顶笔记排在列表最前）">${Icon.svg('pin', 14)} <span>置顶</span></button>
                 <button class="btn btn-ghost btn-sm" id="note-go-top" title="回到笔记开头">${Icon.svg('arrowUp', 14)} 开头</button>
                 <button class="btn btn-ghost btn-sm" id="note-go-last" title="回到上次阅读位置">${Icon.svg('bookmark', 14)} 上次位置</button>
@@ -332,6 +336,39 @@ Views.notes = {
     const searchEl = container.querySelector('#note-search');
     const editor = container.querySelector('#editor-area');
     const titleInput = container.querySelector('#note-title');
+
+    // ---------- 工具栏折叠 / 专注模式（本地记忆，默认收起文档操作以放大正文） ----------
+    const topEl = container.querySelector('#note-editor-top');
+    const actionsEl = container.querySelector('#note-head-actions');
+    const toolbarEl = container.querySelector('#editor-toolbar');
+    const headBtn = container.querySelector('#note-head-toggle');
+    const fmtBtn = container.querySelector('#note-toolbar-toggle');
+    const focusBtn = container.querySelector('#note-focus-toggle');
+    const sideBtn = container.querySelector('#note-side-toggle');
+    const PREF = { head: 'zhixue.notes.headCollapsed', format: 'zhixue.notes.formatCollapsed', focus: 'zhixue.notes.focusMode' };
+    const readPref = (key, def) => { try { const v = localStorage.getItem(key); return v == null ? def : v === '1'; } catch { return def; } };
+    const writePref = (key, v) => { try { localStorage.setItem(key, v ? '1' : '0'); } catch { /* 隐私模式忽略 */ } };
+    let headCollapsed = readPref(PREF.head, true);
+    let formatCollapsed = readPref(PREF.format, false);
+    let focusMode = readPref(PREF.focus, false);
+    const applyToolPrefs = () => {
+      topEl.classList.toggle('focus-mode', focusMode);
+      actionsEl.classList.toggle('collapsed', headCollapsed);
+      toolbarEl.classList.toggle('collapsed', formatCollapsed);
+      headBtn.classList.toggle('on', headCollapsed);
+      fmtBtn.classList.toggle('on', formatCollapsed);
+      focusBtn.classList.toggle('on', focusMode);
+      headBtn.title = headCollapsed ? '展开文档操作按钮' : '收起文档操作按钮（最大化正文）';
+      fmtBtn.title = formatCollapsed ? '展开格式工具栏' : '收起格式工具栏（最大化正文）';
+      focusBtn.title = focusMode ? '退出专注模式，恢复工具栏' : '专注模式：隐藏全部工具栏，最大化正文区域';
+      sideBtn.title = this._panes?.collapsed ? '展开笔记列表' : '折叠笔记列表';
+    };
+    headBtn.onclick = () => { headCollapsed = !headCollapsed; writePref(PREF.head, headCollapsed); applyToolPrefs(); };
+    fmtBtn.onclick = () => { formatCollapsed = !formatCollapsed; writePref(PREF.format, formatCollapsed); applyToolPrefs(); };
+    focusBtn.onclick = () => { focusMode = !focusMode; writePref(PREF.focus, focusMode); applyToolPrefs(); };
+    sideBtn.onclick = () => { this._panes?.toggle(); applyToolPrefs(); };
+    applyToolPrefs();
+
     this._search = '';
     // ---------- 文件夹：侧栏目录树 + 按文件夹过滤（数据与操作见 core/folders.js） ----------
     this._folderId = this._folderId || null;
