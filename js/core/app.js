@@ -40,14 +40,37 @@ window.App = {
   },
 
   buildCaptureButton() {
-    if (document.getElementById('btn-screen-capture')) return;
-    const btn = document.createElement('button');
-    btn.id = 'btn-screen-capture';
-    btn.className = 'btn btn-ghost btn-sm top-capture';
-    btn.title = '网页截图：框选区域后可涂鸦，完成后进入截图批注';
-    btn.innerHTML = `${Icon.svg('camera', 15)} 截图`;
-    btn.onclick = () => ScreenCapture.start();
-    document.querySelector('.top-actions')?.prepend(btn);
+    if (!document.getElementById('btn-screen-capture')) {
+      const btn = document.createElement('button');
+      btn.id = 'btn-screen-capture';
+      btn.className = 'btn btn-ghost btn-sm top-capture';
+      btn.title = '网页截图：框选区域后可涂鸦，完成后进入截图批注';
+      btn.innerHTML = `${Icon.svg('camera', 15)} 截图`;
+      btn.onclick = () => ScreenCapture.start();
+      document.querySelector('.top-actions')?.prepend(btn);
+    }
+    if (!document.getElementById('btn-agent-switch')) {
+      const btn = document.createElement('button');
+      btn.id = 'btn-agent-switch';
+      btn.className = 'btn btn-ghost btn-sm top-capture';
+      btn.title = '快速切换已保存的大模型配置（Agent 配置）';
+      btn.innerHTML = `${Icon.svg('gear', 15)} Agent`;
+      btn.onclick = async () => {
+        const id = await AgentProfiles.switchModal();
+        if (!id) {
+          if (!AgentProfiles.all().length) {
+            UI.toast('还没有保存的 Agent 配置，请在「设置」中保存或导入', 'warn');
+            App.route('settings');
+          }
+          return;
+        }
+        const p = await AgentProfiles.apply(id);
+        if (!p) return;
+        UI.toast(`已切换到「${AgentProfiles.displayName(p)}」`, 'success');
+        if (document.getElementById('ai-url')) App.route('settings');
+      };
+      document.querySelector('.top-actions')?.prepend(btn);
+    }
   },
 
   updateBadge() {

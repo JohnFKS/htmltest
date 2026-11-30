@@ -84,6 +84,8 @@ DEFAULT_CONFIG = {
         "threshold": 0.82,     # 自动合并的混合相似度阈值
     },
     "prompts": {},  # 提示词覆写（键同前端 prompts.js），空则用前端默认
+    # Agent 历史配置（大模型预设）；API Key 仅保存在本机 data/config.json
+    "agentProfiles": [],
 }
 
 
@@ -392,6 +394,7 @@ class Handler(SimpleHTTPRequestHandler):
             cfg.setdefault("similarity", DEFAULT_CONFIG["similarity"])
             cfg.setdefault("notes", DEFAULT_CONFIG["notes"])
             cfg.setdefault("import", DEFAULT_CONFIG["import"])
+            cfg.setdefault("agentProfiles", DEFAULT_CONFIG["agentProfiles"])
             cfg.setdefault("prompts", {})
             with _io_lock:
                 save_json(CONFIG_PATH, cfg)

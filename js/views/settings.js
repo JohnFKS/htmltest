@@ -57,6 +57,19 @@ Views.settings = {
           <div class="field-hint" id="ai-test-result"></div>
         </div>
 
+        <!-- Agent 配置管理 -->
+        <div class="card">
+          <div class="card-title">🧭 Agent 配置管理 <span class="chip" id="agent-count">${AgentProfiles.all().length}</span></div>
+          <div class="field-hint">把当前大模型配置存为预设，或导入以前的配置 JSON；历史配置保存在本机，可一键切换。导出默认隐藏 API Key。</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <button class="btn btn-sm" id="agent-save-current">保存当前配置</button>
+            <button class="btn btn-sm" id="agent-import">导入 JSON 文件</button>
+            <button class="btn btn-sm" id="agent-paste">粘贴 JSON</button>
+            <button class="btn btn-sm" id="agent-export">导出全部</button>
+          </div>
+          <div id="agent-profile-list"></div>
+        </div>
+
         <!-- 相似度参数 -->
         <div class="card">
           <div class="card-title">📐 相似度算法参数</div>
@@ -130,16 +143,117 @@ Views.settings = {
       authStyle: container.querySelector('#ai-auth').value,
       temperature: +container.querySelector('#ai-temp').value,
     });
+
+    // 回填表单（切换 Agent 配置后无需刷新页面）
+    const setAIFields = ai => {
+      const set = (sel, v) => { const el = container.querySelector(sel); if (el) el.value = v ?? ''; };
+      set('#ai-url', ai.baseUrl); set('#ai-key', ai.apiKey); set('#ai-chat', ai.chatModel);
+      set('#ai-vision', ai.visionModel); set('#ai-embed', ai.embedModel);
+      set('#ai-auth', ai.authStyle || 'bearer'); set('#ai-temp', ai.temperature ?? 0.3);
+      const temp = container.querySelector('#ai-temp');
+      if (temp?.previousElementSibling) temp.previousElementSibling.textContent = `温度 temperature（${temp.value}）`;
+      const chip = container.querySelector('#ai-status');
+      chip.className = `chip ${Store.aiLive() ? 'chip-good' : ''}`;
+      chip.textContent = Store.aiLive() ? '已配置' : '未配置（演示模式）';
+    };
+
+    // ---------- Agent 历史配置 ----------
+    const renderProfiles = () => {
+      const listEl = container.querySelector('#agent-profile-list');
+      const profiles = AgentProfiles.all();
+      container.querySelector('#agent-count').textContent = profiles.length;
+      const active = AgentProfiles.activeId();
+      listEl.innerHTML = profiles.length ? profiles.map(p => `
+        <div class="agent-profile-row${p.id === active ? ' active' : ''}" data-profile="${p.id}">
+          <div class="agent-profile-info">
+            <b>${U.esc(AgentProfiles.displayName(p))}</b>
+            <span>${U.esc(p.chatModel || '未指定模型')} · ${U.esc((p.baseUrl || '').replace(/^https?:\/\//, '').slice(0, 42))}${p.apiKey ? ' · 含密钥' : ''}</span>
+          </div>
+          <div class="agent-profile-ops">
+            ${p.id === active ? '<span class="chip chip-good">当前</span>' : '<button class="btn btn-ghost btn-sm" data-act="use">切换</button>'}
+            <button class="btn btn-ghost btn-sm" data-act="rename">重命名</button>
+            <button class="btn btn-ghost btn-sm" data-act="export">导出</button>
+            <button class="btn btn-ghost btn-sm" data-act="del" style="color:var(--danger)">删除</button>
+          </div>
+        </div>`).join('') : UI.emptyState('暂无历史配置：可保存当前配置，或导入配置 JSON');
+      listEl.querySelectorAll('[data-profile]').forEach(row => {
+        const id = row.dataset.profile;
+        row.querySelectorAll('[data-act]').forEach(btn => btn.onclick = async () => {
+          const act = btn.dataset.act;
+          if (act === 'use') {
+            const p = await AgentProfiles.apply(id);
+            if (p) { setAIFields(Store.config.ai); renderProfiles(); UI.toast(`已切换到「${AgentProfiles.displayName(p)}」`, 'success'); }
+          } else if (act === 'rename') {
+            const p = AgentProfiles.all().find(x => x.id === id);
+            const name = await UI.prompt('重命名 Agent 配置', p?.name || '');
+            if (name) { await AgentProfiles.rename(id, name); renderProfiles(); }
+          } else if (act === 'export') {
+            const p = AgentProfiles.all().find(x => x.id === id);
+            U.download(`${(p?.name || 'agent-config').replace(/[^\w\u4e00-\u9fa5-]/g, '_')}.json`, AgentProfiles.exportProfiles([id]), 'application/json');
+            UI.toast('已导出（API Key 已隐藏）', 'success');
+          } else if (act === 'del') {
+            const p = AgentProfiles.all().find(x => x.id === id);
+            if (await UI.confirm(`删除配置「${U.stripHtml(AgentProfiles.displayName(p))}」？`, { danger: true })) {
+              await AgentProfiles.remove(id); renderProfiles(); UI.toast('已删除', 'success');
+            }
+          }
+        });
+      });
+    };
+
+    container.querySelector('#agent-save-current').onclick = async () => {
+      const def = `${Store.config.ai.chatModel || 'Agent'} · ${new Date().toISOString().slice(0, 10)}`;
+      const name = await UI.prompt('保存当前配置为预设', def);
+      if (!name) return;
+      await AgentProfiles.saveCurrent(name);
+      renderProfiles();
+      UI.toast('当前大模型配置已保存到历史', 'success');
+    };
+    container.querySelector('#agent-import').onclick = () => {
+      const input = document.createElement('input');
+      input.type = 'file'; input.multiple = true; input.accept = '.json,application/json';
+      input.onchange = async () => {
+        const files = Array.from(input.files || []);
+        if (!files.length) return;
+        let report = { added: 0, updated: 0, skipped: 0 };
+        for (const f of files) {
+          try {
+            const r = await AgentProfiles.importProfiles(JSON.parse(await f.text()), { fileName: f.name });
+            report.added += r.added; report.updated += r.updated; report.skipped += r.skipped;
+          } catch (e) { UI.toast(`「${f.name}」解析失败：${e.message}`, 'error'); }
+        }
+        renderProfiles();
+        UI.toast(AgentProfiles.importReport(report), 'success');
+      };
+      input.click();
+    };
+    container.querySelector('#agent-paste').onclick = async () => {
+      const text = await UI.prompt('粘贴 Agent 配置 JSON（单条 / 数组 / {profiles:[]}）', '');
+      if (!text) return;
+      try {
+        const r = await AgentProfiles.importProfiles(JSON.parse(text), { fileName: '粘贴配置' });
+        renderProfiles();
+        UI.toast(AgentProfiles.importReport(r), 'success');
+      } catch (e) { UI.toast(`JSON 解析失败：${e.message}`, 'error'); }
+    };
+    container.querySelector('#agent-export').onclick = () => {
+      U.download(`agent-configs-${new Date().toISOString().slice(0, 10)}.json`, AgentProfiles.exportProfiles(), 'application/json');
+      UI.toast('已导出全部配置（API Key 已隐藏）', 'success');
+    };
+    renderProfiles();
+
     container.querySelector('#ai-save').onclick = async () => {
       Store.config.ai = collectAI();
       await Store.saveConfig();
       container.querySelector('#ai-status').className = `chip ${Store.aiLive() ? 'chip-good' : ''}`;
       container.querySelector('#ai-status').textContent = Store.aiLive() ? '已配置' : '未配置（演示模式）';
+      renderProfiles();
       UI.toast('AI 配置已保存', 'success');
     };
     container.querySelector('#ai-test').onclick = async e => {
       Store.config.ai = collectAI();
       await Store.saveConfig();
+      renderProfiles();
       const out = container.querySelector('#ai-test-result');
       out.textContent = '测试中…';
       try {
@@ -259,8 +373,13 @@ Views.settings = {
         }
         db.__images = map;
       }
-      U.download(`智学笔记备份-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ db, config: { ...Store.config, ai: { ...Store.config.ai, apiKey: '' } } }));
-      UI.toast('备份已导出（API Key 不包含在备份中）', 'success');
+      const config = {
+        ...Store.config,
+        ai: { ...Store.config.ai, apiKey: '' },
+        agentProfiles: (Store.config.agentProfiles || []).map(p => ({ ...p, apiKey: '' })),
+      };
+      U.download(`智学笔记备份-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ db, config }));
+      UI.toast('备份已导出（当前与历史配置的 API Key 均不包含）', 'success');
     };
     // 自动备份列表 + 一键恢复
     const backupListEl = container.querySelector('#backup-list');
@@ -320,7 +439,16 @@ Views.settings = {
             Object.assign(Store.db, db);
           }
           if (parsed.config) {
-            Store.config = { ...Store.config, ...parsed.config, ai: { ...Store.config.ai, ...parsed.config.ai } };
+            // 备份不含密钥：恢复配置时尽量沿用本机已有的同名预设密钥，避免被空串覆盖
+            const currentProfiles = Store.config.agentProfiles || [];
+            const profiles = Array.isArray(parsed.config.agentProfiles) ? parsed.config.agentProfiles.map(p => ({
+              ...p, apiKey: p.apiKey || currentProfiles.find(x => x.id === p.id)?.apiKey || '',
+            })) : currentProfiles;
+            Store.config = {
+              ...Store.config, ...parsed.config,
+              ai: { ...Store.config.ai, ...parsed.config.ai },
+              agentProfiles: profiles,
+            };
             await Store.saveConfig();
           }
           await Store.saveNow();

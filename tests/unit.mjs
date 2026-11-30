@@ -780,3 +780,79 @@ test('导入导出：多文件入口、批量导出与设置项（源码契约�
   assert.ok(server.includes('"import": {') && server.includes('cfg.setdefault("import"'), '服务端应有导入配置默认值');
   assert.ok(readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes('/js/core/import-dedupe.js'), '页面应加载查重模块');
 });
+
+test('Agent 配置：导入去重、一键切换与导出隐藏密钥', async () => {
+  const prev = { U: globalThis.U, Store: globalThis.Store, UI: globalThis.UI };
+  let seq = 0, saves = 0, modalBody = '';
+  globalThis.U = {
+    ...prev.U,
+    uid: p => `${p}-${++seq}`,
+    now: () => '2026-01-01T00:00:00Z',
+    esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+    stripHtml: s => String(s ?? '').replace(/<[^>]*>/g, ''),
+  };
+  globalThis.Store = {
+    config: {
+      ai: { baseUrl: 'https://api.deepseek.com/v1', apiKey: 'key-a', chatModel: 'deepseek-chat', visionModel: '', embedModel: '', authStyle: 'bearer', temperature: 0.3, maxTokens: 8192 },
+      agentProfiles: [],
+    },
+    async saveConfig() { saves++; },
+  };
+  globalThis.UI = {
+    ...prev.UI,
+    modal: ({ body, onClose }) => { modalBody = body; onClose?.(); return { bodyEl: { addEventListener() {}, querySelectorAll: () => [] } }; },
+  };
+  load('js/core/agent-profiles.js');
+  const P = globalThis.AgentProfiles;
+  try {
+    const first = await P.saveCurrent('DeepSeek 日常');
+    assert.equal(P.all().length, 1);
+    assert.equal(P.activeId(), first.id, '当前配置应命中保存的预设');
+
+    const imported = await P.importProfiles({
+      name: 'DeepSeek 导入', ai: { ...first },
+    });
+    assert.equal(imported.updated, 1, '同签名配置应更新而非重复新增');
+    assert.equal(P.all().length, 1);
+    assert.equal(P.all()[0].name, 'DeepSeek 导入');
+
+    const second = await P.importProfiles([{
+      name: 'OpenAI 备用', baseUrl: 'https://api.openai.com/v1', apiKey: 'key-c', chatModel: 'gpt-4o-mini',
+    }], { fileName: 'openai.json' });
+    assert.equal(second.added, 1);
+
+    const openai = P.all().find(p => p.name === 'OpenAI 备用');
+    const switched = await P.apply(openai.id);
+    assert.equal(Store.config.ai.chatModel, 'gpt-4o-mini');
+    assert.equal(Store.config.ai.apiKey, 'key-c');
+    assert.equal(P.activeId(), switched.id);
+
+    const json = P.exportProfiles();
+    assert.ok(!json.includes('key-c') && !json.includes('key-b'), '导出不得包含密钥');
+    assert.ok(json.includes('"profiles"'), '导出应为可再次导入的 profiles 结构');
+    await P.rename(first.id, '改名测试');
+    assert.equal(P.all().find(p => p.id === first.id).name, '改名测试');
+    await P.remove(first.id);
+    assert.equal(P.all().length, 1);
+    assert.ok(saves >= 5, '每次变更都应落盘');
+
+    await P.switchModal();
+    assert.ok(!modalBody.includes('key-c'), '切换弹窗不得展示密钥');
+  } finally {
+    Object.assign(globalThis, prev);
+  }
+});
+
+test('Agent 配置：设置页、顶栏、服务端与脚本接线（源码契约）', () => {
+  const settings = readFileSync(path.join(ROOT, 'js/views/settings.js'), 'utf8');
+  for (const id of ['agent-save-current', 'agent-import', 'agent-paste', 'agent-export', 'agent-profile-list', 'agent-count']) {
+    assert.ok(settings.includes(id), `设置页缺少 ${id}`);
+  }
+  assert.ok(settings.includes('AgentProfiles.importProfiles') && settings.includes('AgentProfiles.apply'), '设置页应接入导入与切换');
+  assert.ok(settings.includes('agentProfiles: (Store.config.agentProfiles || []).map'), '整库备份导出也应隐藏历史配置密钥');
+  const app = readFileSync(path.join(ROOT, 'js/core/app.js'), 'utf8');
+  assert.ok(app.includes('btn-agent-switch') && app.includes('AgentProfiles.switchModal()'), '顶栏应有快速切换入口');
+  const server = readFileSync(path.join(ROOT, 'server.py'), 'utf8');
+  assert.ok(server.includes('"agentProfiles": []') && server.includes('cfg.setdefault("agentProfiles"'), '服务端应有默认值');
+  assert.ok(readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes('/js/core/agent-profiles.js'), '页面应加载 Agent 配置模块');
+});

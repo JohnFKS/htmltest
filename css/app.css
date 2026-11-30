@@ -822,6 +822,19 @@ button.folder-item { width: 100%; }
 .slider-row { display: grid; grid-template-columns: 1fr 60px; gap: 10px; align-items: center; margin: 8px 0; }
 input[type="range"] { accent-color: var(--primary); width: 100%; }
 
+/* Agent 历史配置 */
+.agent-profile-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); margin-bottom: 8px; }
+.agent-profile-row.active { border-color: var(--primary); background: var(--primary-soft); }
+.agent-profile-info { display: flex; flex-direction: column; min-width: 0; }
+.agent-profile-info b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-profile-info span { font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-profile-ops { display: flex; gap: 4px; flex-shrink: 0; }
+.agent-pick-list { max-height: 50vh; overflow-y: auto; }
+.agent-pick-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; margin-bottom: 8px; color: var(--ink); }
+.agent-pick-item:hover { border-color: var(--primary); }
+.agent-pick-item.active { border-color: var(--primary); background: var(--primary-soft); }
+.agent-pick-item span { font-size: 11.5px; color: var(--ink-3); }
+
 /* 帮助页 */
 .help-doc { max-width: 860px; }
 .help-doc h2 { font-size: 18px; margin: 26px 0 10px; padding-left: 10px; border-left: 4px solid var(--primary); }
