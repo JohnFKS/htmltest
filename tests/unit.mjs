@@ -911,16 +911,25 @@ test('截图完成自动复制到剪贴板（源码契约）', () => {
 
 test('笔记页：工具栏可折叠、专注模式与正文最大化（源码契约）', () => {
   const src = readFileSync(path.join(ROOT, 'js/views/notes.js'), 'utf8');
-  for (const id of ['note-editor-top', 'note-head-actions', 'note-head-toggle', 'note-toolbar-toggle', 'note-focus-toggle', 'note-side-toggle']) {
+  for (const id of ['note-editor-top', 'note-more-menu', 'note-head-toggle', 'note-toolbar-toggle', 'note-focus-toggle', 'note-side-toggle']) {
     assert.ok(src.includes(id), `笔记页缺少 ${id}`);
   }
-  assert.match(src, /readPref\(PREF\.head, true\)/, '文档操作栏默认收起以放大正文');
+  for (const label of ['当前笔记', '导入 / 粘贴', '导出']) {
+    assert.ok(src.includes(`<div class="note-menu-title">${label}</div>`), `操作菜单缺少分组 ${label}`);
+  }
+  for (const id of ['note-pin', 'note-go-top', 'note-go-last', 'note-md-import', 'note-import-md',
+                    'note-import-html', 'note-import-pdf', 'note-insert-annot', 'note-export-md',
+                    'note-export-all-md', 'note-export-all-html']) {
+    assert.ok(src.includes(`id="${id}"`), `菜单缺少原操作 ${id}`);
+  }
   assert.match(src, /readPref\(PREF\.format, false\)/, '格式工具栏默认可见但可折叠');
   assert.match(src, /const applyToolPrefs = \(\) => \{[\s\S]{0,600}focus-mode/, '折叠状态应同步到 DOM');
   assert.ok(src.includes('writePref(PREF.focus, focusMode)'), '专注模式应持久化');
   assert.ok(src.includes('this._panes?.toggle()'), '应支持一键折叠笔记列表');
+  assert.ok(src.includes('document.removeEventListener(\'click\', onDocClick)'), '视图销毁时应解绑菜单外部点击');
+  assert.ok(src.includes('if (e.key === \'Escape\') closeMore()'), 'Esc 应关闭操作菜单');
   const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-  for (const sel of ['.note-head-actions.collapsed', '.editor-toolbar.collapsed', '.note-editor-top.focus-mode', '.note-tool-toggle.on']) {
+  for (const sel of ['.note-menu-wrap', '.note-menu button', '.editor-toolbar.collapsed', '.note-editor-top.focus-mode', '.note-tool-toggle.on']) {
     assert.ok(css.includes(sel), `样式缺少 ${sel}`);
   }
   assert.match(css, /\.editor-area \{\s*\n\s*flex: 1; overflow-y: auto; padding: 18px clamp\(/, '正文区域应更宽松');

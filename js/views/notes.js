@@ -274,30 +274,36 @@ Views.notes = {
             <div class="note-editor-head">
               <input class="note-title-input" id="note-title" placeholder="笔记标题…">
               <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-side-toggle" title="折叠 / 展开笔记列表">${Icon.svg('list', 14)} 列表</button>
-              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-head-toggle" title="展开 / 收起文档操作按钮">⋯ 操作</button>
-              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-toolbar-toggle" title="展开 / 收起格式工具栏">≡ 格式</button>
-              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-focus-toggle" title="专注模式：隐藏全部工具栏，最大化正文区域">${Icon.svg('details', 14)} 专注</button>
-              <div class="note-head-actions" id="note-head-actions">
-                <button class="btn btn-ghost btn-sm" id="note-pin" title="置顶当前笔记（置顶笔记排在列表最前）">${Icon.svg('pin', 14)} <span>置顶</span></button>
-                <button class="btn btn-ghost btn-sm" id="note-go-top" title="回到笔记开头">${Icon.svg('arrowUp', 14)} 开头</button>
-                <button class="btn btn-ghost btn-sm" id="note-go-last" title="回到上次阅读位置">${Icon.svg('bookmark', 14)} 上次位置</button>
-                <span class="note-head-sep"></span>
-                <button class="btn btn-primary btn-sm" id="note-save" title="保存为一个版本（Ctrl+S）">${Icon.svg('save', 14)} 保存</button>
-                <button class="btn btn-ghost btn-sm" id="note-history" title="查看/恢复历史版本，永久保存或删除">${Icon.svg('history', 14)} 历史</button>
-                <button class="btn btn-ghost btn-sm" id="note-autosave" title="设置自动保存间隔与版本保留数量">${Icon.svg('settings', 14)} 保存设置</button>
-                <span class="note-head-sep"></span>
-                <button class="btn btn-ghost btn-sm" id="note-md-import" title="把 Markdown 文本转换为富文本块追加到笔记">MD 粘贴转换</button>
-                <button class="btn btn-ghost btn-sm" id="note-import-md" title="导入 .md / .markdown / .txt 文件，自动生成一篇新笔记">${Icon.svg('file', 14)} 导入 MD</button>
-                <button class="btn btn-ghost btn-sm" id="note-import-html" title="导入 .html / .htm 文件，安全解析为可编辑的富文本笔记">${Icon.svg('file', 14)} 导入 HTML</button>
-                <button class="btn btn-ghost btn-sm" id="note-import-pdf" title="导入 PDF 教材：AI 按页整理成结构化学习笔记，可同时生成题库">${Icon.svg('book', 14)} 导入 PDF</button>
-                <button class="btn btn-ghost btn-sm" id="note-insert-annot" title="插入截图批注产物">插入批注图</button>
-                <button class="btn btn-ghost btn-sm" id="note-chat-open" title="打开右侧笔记助教：多轮提问与历史对话">${Icon.svg('message', 14)} 笔记助教</button>
-                <button class="btn btn-ghost btn-sm" id="note-toc-toggle" title="显示/隐藏悬浮目录（自动提取 H1-H3 标题）">${Icon.svg('list', 14)} 目录</button>
-                <button class="btn btn-ghost btn-sm" id="note-export-md" title="导出为 Markdown 文件（.md，可再次导入）">${Icon.svg('download', 14)} 导出 MD</button>
-                <button class="btn btn-ghost btn-sm" id="note-export" title="导出为独立 HTML 文件">${Icon.svg('download', 14)} 导出 HTML</button>
-                <button class="btn btn-ghost btn-sm" id="note-export-all-md" title="把所有笔记合并导出为一个 Markdown 文件，可再次导入">${Icon.svg('download', 14)} 全部 MD</button>
-                <button class="btn btn-ghost btn-sm" id="note-export-all-html" title="把所有笔记合并导出为一个 HTML 文件">${Icon.svg('download', 14)} 全部 HTML</button>
+              <div class="note-menu-wrap">
+                <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-head-toggle" title="更多笔记操作：置顶 / 跳转 / 导入 / 导出 / 目录">⋯ 操作</button>
+                <div class="note-menu" id="note-more-menu" hidden>
+                  <div class="note-menu-title">当前笔记</div>
+                  <button id="note-pin" title="置顶当前笔记（置顶笔记排在列表最前）">${Icon.svg('pin', 14)} <span>置顶</span></button>
+                  <button id="note-go-top" title="回到笔记开头">${Icon.svg('arrowUp', 14)} 开头</button>
+                  <button id="note-go-last" title="回到上次阅读位置">${Icon.svg('bookmark', 14)} 上次位置</button>
+                  <button id="note-autosave" title="设置自动保存间隔与版本保留数量">${Icon.svg('settings', 14)} 保存设置</button>
+                  <button id="note-toc-toggle" title="显示/隐藏悬浮目录（自动提取 H1-H3 标题）">${Icon.svg('list', 14)} 目录</button>
+                  <div class="note-menu-sep"></div>
+                  <div class="note-menu-title">导入 / 粘贴</div>
+                  <button id="note-md-import" title="把 Markdown 文本转换为富文本块追加到笔记">MD 粘贴转换</button>
+                  <button id="note-import-md" title="导入 .md / .markdown / .txt 文件，自动生成一篇新笔记">${Icon.svg('file', 14)} 导入 MD</button>
+                  <button id="note-import-html" title="导入 .html / .htm 文件，安全解析为可编辑的富文本笔记">${Icon.svg('file', 14)} 导入 HTML</button>
+                  <button id="note-import-pdf" title="导入 PDF 教材：AI 按页整理成结构化学习笔记，可同时生成题库">${Icon.svg('book', 14)} 导入 PDF</button>
+                  <button id="note-insert-annot" title="插入截图批注产物">插入批注图</button>
+                  <div class="note-menu-sep"></div>
+                  <div class="note-menu-title">导出</div>
+                  <button id="note-export-md" title="导出为 Markdown 文件（.md，可再次导入）">${Icon.svg('download', 14)} 导出 MD</button>
+                  <button id="note-export" title="导出为独立 HTML 文件">${Icon.svg('download', 14)} 导出 HTML</button>
+                  <button id="note-export-all-md" title="把所有笔记合并导出为一个 Markdown 文件，可再次导入">${Icon.svg('download', 14)} 全部 MD</button>
+                  <button id="note-export-all-html" title="把所有笔记合并导出为一个 HTML 文件">${Icon.svg('download', 14)} 全部 HTML</button>
+                </div>
               </div>
+              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-toolbar-toggle" title="展开 / 收起格式工具栏">≡ 格式</button>
+              <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-focus-toggle" title="专注模式：隐藏工具栏与次要操作，最大化正文区域">${Icon.svg('details', 14)} 专注</button>
+              <span class="note-head-sep"></span>
+              <button class="btn btn-primary btn-sm note-quick-action" id="note-save" title="保存为一个版本（Ctrl+S）">${Icon.svg('save', 14)} 保存</button>
+              <button class="btn btn-ghost btn-sm note-quick-action" id="note-history" title="查看/恢复历史版本，永久保存或删除">${Icon.svg('history', 14)} 历史</button>
+              <button class="btn btn-ghost btn-sm note-quick-action" id="note-chat-open" title="打开右侧笔记助教：多轮提问与历史对话">${Icon.svg('message', 14)} 笔记助教</button>
             </div>
             <div class="editor-toolbar" id="editor-toolbar"></div>
           </div>
@@ -337,33 +343,41 @@ Views.notes = {
     const editor = container.querySelector('#editor-area');
     const titleInput = container.querySelector('#note-title');
 
-    // ---------- 工具栏折叠 / 专注模式（本地记忆，默认收起文档操作以放大正文） ----------
+    // ---------- 工具栏折叠 / 专注模式 / 更多操作菜单（本地记忆） ----------
     const topEl = container.querySelector('#note-editor-top');
-    const actionsEl = container.querySelector('#note-head-actions');
     const toolbarEl = container.querySelector('#editor-toolbar');
-    const headBtn = container.querySelector('#note-head-toggle');
+    const moreBtn = container.querySelector('#note-head-toggle');
+    const moreMenu = container.querySelector('#note-more-menu');
     const fmtBtn = container.querySelector('#note-toolbar-toggle');
     const focusBtn = container.querySelector('#note-focus-toggle');
     const sideBtn = container.querySelector('#note-side-toggle');
-    const PREF = { head: 'zhixue.notes.headCollapsed', format: 'zhixue.notes.formatCollapsed', focus: 'zhixue.notes.focusMode' };
+    const PREF = { format: 'zhixue.notes.formatCollapsed', focus: 'zhixue.notes.focusMode' };
     const readPref = (key, def) => { try { const v = localStorage.getItem(key); return v == null ? def : v === '1'; } catch { return def; } };
     const writePref = (key, v) => { try { localStorage.setItem(key, v ? '1' : '0'); } catch { /* 隐私模式忽略 */ } };
-    let headCollapsed = readPref(PREF.head, true);
     let formatCollapsed = readPref(PREF.format, false);
     let focusMode = readPref(PREF.focus, false);
+    const closeMore = () => { moreMenu.hidden = true; moreBtn.classList.remove('on'); };
     const applyToolPrefs = () => {
       topEl.classList.toggle('focus-mode', focusMode);
-      actionsEl.classList.toggle('collapsed', headCollapsed);
       toolbarEl.classList.toggle('collapsed', formatCollapsed);
-      headBtn.classList.toggle('on', headCollapsed);
       fmtBtn.classList.toggle('on', formatCollapsed);
       focusBtn.classList.toggle('on', focusMode);
-      headBtn.title = headCollapsed ? '展开文档操作按钮' : '收起文档操作按钮（最大化正文）';
       fmtBtn.title = formatCollapsed ? '展开格式工具栏' : '收起格式工具栏（最大化正文）';
-      focusBtn.title = focusMode ? '退出专注模式，恢复工具栏' : '专注模式：隐藏全部工具栏，最大化正文区域';
+      focusBtn.title = focusMode ? '退出专注模式，恢复工具栏' : '专注模式：隐藏工具栏与次要操作，最大化正文区域';
       sideBtn.title = this._panes?.collapsed ? '展开笔记列表' : '折叠笔记列表';
+      if (focusMode) closeMore();
     };
-    headBtn.onclick = () => { headCollapsed = !headCollapsed; writePref(PREF.head, headCollapsed); applyToolPrefs(); };
+    moreBtn.onclick = e => {
+      e.stopPropagation();
+      const open = moreMenu.hidden;
+      moreMenu.hidden = !open;
+      moreBtn.classList.toggle('on', open);
+    };
+    moreMenu.addEventListener('click', e => { if (e.target.closest('button')) closeMore(); });
+    const onDocClick = e => {
+      if (!moreMenu.hidden && !moreBtn.parentElement.contains(e.target)) closeMore();
+    };
+    document.addEventListener('click', onDocClick);
     fmtBtn.onclick = () => { formatCollapsed = !formatCollapsed; writePref(PREF.format, formatCollapsed); applyToolPrefs(); };
     focusBtn.onclick = () => { focusMode = !focusMode; writePref(PREF.focus, focusMode); applyToolPrefs(); };
     sideBtn.onclick = () => { this._panes?.toggle(); applyToolPrefs(); };
@@ -1107,6 +1121,7 @@ Views.notes = {
     };
 
     const onSaveKey = e => {
+      if (e.key === 'Escape') closeMore();
       if (App.currentView !== 'notes') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); manualSave(); }
     };
@@ -1115,6 +1130,8 @@ Views.notes = {
     this._cleanup = () => {
       if (autoTimer) clearInterval(autoTimer);
       document.removeEventListener('keydown', onSaveKey);
+      document.removeEventListener('click', onDocClick);
+      closeMore();
       window.removeEventListener('resize', placeAllCards);
       tocObserver.disconnect();
       toolbarCleanup?.();
