@@ -456,7 +456,7 @@ window.RichAsk = (() => {
           return { ok: false, error: '用户取消了这次操作' };
         }
         const f = Folders.create(scope, name, op.parentId);
-        return { ok: true, id: f.id, message: `已创建${cfg.label}文件夹「${Folders.pathOf(f.id)}」` };
+        return { ok: true, id: f.id, message: `已创建${cfg.label}文件夹「${Folders.pathOf(f.id)}」（ID：${f.id}，可用于 assign_folder / rename）` };
       }
       if (action === 'rename') {
         const f = Folders.ofId(op.id);
@@ -516,7 +516,7 @@ window.RichAsk = (() => {
       }
       const folderId = commitFolder(folder, kindKey);
       items.forEach(it => Store.update(cfg.coll, it.id, { folderId }));
-      return { ok: true, moved: items.length, folderId, message: `已把 ${items.length} 个${cfg.label}移动到${toLabel}` };
+      return { ok: true, moved: items.length, folderId, message: `已把 ${items.length} 个${cfg.label}移动到${toLabel}${folderId ? `（文件夹ID：${folderId}，需要改名可用 manage_folders rename）` : ''}` };
     }
     return { ok: false, error: `未知操作：${kind}` };
   }

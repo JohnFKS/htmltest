@@ -103,7 +103,10 @@ test('provider：edit_note 工具定义包含 6 种受控操作（源码契约�
   for (const op of ['replace_selection', 'replace_block', 'insert_after_block', 'append', 'replace_all', 'rename_title', 'style_blocks']) {
     assert.ok(src.includes(`'${op}'`), `缺少操作 ${op}`);
   }
-  assert.match(src, /for \(let round = 0; round < 8; round\+\+\)/, '工具循环应有轮次上限（8 轮，整章批量编辑需要）');
+  assert.match(src, /const MAX_TOOL_ROUNDS = 24/, '工具循环上限应放宽到 24 轮（按主题整理需多次工具调用）');
+  assert.match(src, /round < MAX_TOOL_ROUNDS/, '工具循环应使用统一上限常量');
+  assert.match(src, /toolHandoff\(edits\)/, '触顶时应输出可续做的交接摘要');
+  assert.match(src, /继续整理/, '交接摘要应给出明确的续做指令');
   assert.match(src, /const useTools = canEdit \|\| canCrud/, '普通问答不应因 onRead 而启用工具');
   assert.match(src, /editSummary/, '工具结果摘要应与正文分离');
   assert.ok(!src.includes('prefix + cleanHtml(finalText)'), '不应把重复编辑摘要塞进回答正文');
@@ -209,7 +212,7 @@ test('note-chat：发送时附加并清空 refs，generate 传入引用全文/�
 test('provider：普通模式具备只读检索工具，edit_note 仅编辑模式可用', () => {
   const src = readFileSync(path.join(ROOT, 'js/ai/provider.js'), 'utf8');
   assert.match(src, /NOTE_READ_TOOLS/, '应拆分只读工具集');
-  assert.match(src, /canEdit \? NOTE_EDIT_TOOLS : NOTE_READ_TOOLS/, '按模式选用工具数组');
+  assert.match(src, /\(canEdit \|\| canCrud\) \? NOTE_EDIT_TOOLS : NOTE_READ_TOOLS/, '编辑或增删改执行器任一存在即提供完整工具集（含文件夹工具）');
   assert.match(src, /canEdit \? 'ctxChatAgent' : 'ctxChat'/, '提示词按编辑模式选择');
   assert.match(src, /编辑模式未开启/, '无执行器时 edit_note 应给出明确错误');
   assert.match(src, /refsText, globalDigest/, 'Mock 分支应透传引用上下文');
@@ -235,7 +238,7 @@ test('provider：对话请求显式携带输出上限，防止配置过小导致
 test('note-chat：编辑模式不再要求处于笔记页，文件夹整理可不依赖当前笔记', () => {
   const src = readFileSync(path.join(ROOT, 'js/core/note-chat.js'), 'utf8');
   assert.match(src, /const useAgent = agentMode && Store\.aiLive\(\) && \(!!note \|\| folderTask\) && wantsToolCall/, '编辑模式应在任意视图生效，但需明确改动意图');
-  assert.match(src, /const FOLDER_INTENT_RE = \/\(文件夹\|收纳\|归类/, '文件夹整理意图应单独识别');
+  assert.match(src, /const FOLDER_INTENT_RE = \/.*归纳.*归档.*继续整理/, '文件夹整理意图应识别归纳/归档/续做说法');
   assert.match(src, /return \{ anchor: s\.context\.anchor, selection: s\.context\.selection \|\| '' \}/, 'getAnchor 应同时返回选中文本供漂移校验');
 });
 
@@ -248,6 +251,19 @@ test('prompts：目标笔记默认规则与批量编辑引导', () => {
 test('prompts：agent 模板含工具报错重试规则', () => {
   const src = readFileSync(path.join(ROOT, 'js/ai/prompts.js'), 'utf8');
   assert.match(src, /不要因报错就声称没有编辑权限/, '报错后应修正重试而非误报无权限');
+});
+
+test('prompts：按标题/主题归纳笔记到文件夹的专题流程', () => {
+  const src = readFileSync(path.join(ROOT, 'js/ai/prompts.js'), 'utf8');
+  assert.match(src, /【专题流程：按标题\/主题归纳笔记到文件夹/, '应有独立专题流程');
+  assert.match(src, /manage_folders\(action=list, scope=note\)/, '应先 list 拿真实 folderId');
+  assert.match(src, /每组用一次 assign_folder/, '应批量移动而非一篇一次');
+  assert.match(src, /manage_folders\(action=rename, id=文件夹ID, name=新名\)/, '收尾应规范重命名');
+  assert.match(src, /绝不谎报成功/, '结果应以工具返回为准');
+  const provider = readFileSync(path.join(ROOT, 'js/ai/provider.js'), 'utf8');
+  assert.match(provider, /同一主题须一次调用放入/, 'assign_folder 工具描述应强调批量');
+  const exec = readFileSync(path.join(ROOT, 'js/core/rich-ask.js'), 'utf8');
+  assert.match(exec, /文件夹ID：\$\{folderId\}/, '移动结果应回报 folderId 供后续重命名');
 });
 
 test('provider：允许颜色类内联样式，归一化 ==高亮== 与 <font color>', () => {

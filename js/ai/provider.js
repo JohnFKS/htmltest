@@ -467,7 +467,7 @@ window.AI = (() => {
       type: 'function',
       function: {
         name: 'manage_folders',
-        description: '文件夹增删改查：为笔记/题库/复习卡片管理文件夹目录树（三类文件夹相互独立）。学生要求"建个文件夹/整理目录/归类/重命名文件夹/删掉空文件夹"等时调用；整理内容前可先 action=list 查看现有文件夹与 ID。',
+        description: '文件夹增删改查：为笔记/题库/复习卡片管理文件夹目录树（三类文件夹相互独立）。学生要求"建个文件夹/整理目录/归类/归纳/重命名文件夹/删掉空文件夹"等时调用。按主题整理时先 action=list 拿到现有文件夹 ID，create 的结果 id 可直接交给 assign_folder；全部移动完成后再用 rename 统一命名。',
         parameters: {
           type: 'object',
           properties: {
@@ -486,14 +486,14 @@ window.AI = (() => {
       type: 'function',
       function: {
         name: 'assign_folder',
-        description: '把一批笔记/题库/复习卡片移动到指定文件夹（按标题与内容自主整理归类时使用）。folderId 与 folderName 二选一：给 folderName 时若同名文件夹不存在会自动新建；两者都不传表示移回根目录（取消分类）。',
+        description: '把一批笔记/题库/复习卡片移动到指定文件夹（按标题与主题自主归纳时使用）。folderId 与 folderName 二选一：优先用 manage_folders 的 list 确认过的 folderId；给 folderName 时若同名文件夹不存在会自动新建，结果会返回 folderId 供后续 rename。同一主题须一次调用放入（ids 最多 20 个），不要一篇一次；两者都不传表示移回根目录（取消分类）。',
         parameters: {
           type: 'object',
           properties: {
             kind: { type: 'string', enum: ['note', 'bank', 'card'], description: '内容类型' },
             ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20, description: '要移动的内容 ID 列表（1~20 个，来自【全局内容摘要】或 search_content）' },
             folderId: { type: 'string', nullable: true, description: '目标文件夹 ID；null/不传且未给 folderName 时表示移回根目录' },
-            folderName: { type: 'string', description: '也可直接给目标文件夹名（≤30 字，不存在则自动新建）' },
+            folderName: { type: 'string', description: '也可直接给目标文件夹名（≤30 字，不存在则自动新建，结果返回 folderId 供后续重命名）' },
             reason: { type: 'string', description: '一句话说明为什么移动（如"按章节归类"）' },
           },
           required: ['kind', 'ids', 'reason'],
@@ -501,6 +501,21 @@ window.AI = (() => {
       },
     },
   ];
+  // 工具循环上限：按主题整理目录常需 list → 建多个文件夹 → 分批移动 → 收尾重命名，8 轮不够用。
+  // 每轮对应一次上游请求，24 轮是"能做完大型整理"与"防无限循环"之间的折中。
+  const MAX_TOOL_ROUNDS = 24;
+
+  // 触顶时把工具结果整理成可续做的交接摘要；这段文本会进入会话历史，下一轮"继续整理"可据此接手。
+  function toolHandoff(edits) {
+    const line = e => `- ${e.name}：${String(e.result?.message || e.result?.error || '已执行').slice(0, 160)}`;
+    const done = edits.filter(e => e.result?.ok);
+    const pending = edits.filter(e => !e.result?.ok);
+    const parts = [];
+    if (done.length) parts.push(`**已完成 ${done.length} 项**：\n${done.map(line).join('\n')}`);
+    if (pending.length) parts.push(`**未完成 ${pending.length} 项**：\n${pending.map(line).join('\n')}`);
+    return parts.join('\n\n') || '（本轮没有产生工具操作结果）';
+  }
+
   const NOTE_EDIT_TOOLS = [
     {
       type: 'function',
@@ -685,13 +700,15 @@ window.AI = (() => {
       return { html: cleanHtml(raw), demo: false, context: stats };
     }
 
-    // 工具循环：最多 8 轮——整章高亮等批量修改需要逐块编辑，4 轮不够（防无限循环仍保留上限）
+    // 工具循环：按主题整理可能需要 list → 建多个文件夹 → 分批移动 → 重命名，放宽到 24 轮；
+    // 触顶时不再丢一句"请再提"，而是输出已完成/未完成交接摘要，学生说"继续整理"可接着做。
     const edits = [];
     let finalText = '';
-    for (let round = 0; round < 8; round++) {
+    let hitLimit = false;
+    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const res = await rawChat({
         messages,
-        tools: canEdit ? NOTE_EDIT_TOOLS : NOTE_READ_TOOLS,
+        tools: (canEdit || canCrud) ? NOTE_EDIT_TOOLS : NOTE_READ_TOOLS,
         tool_choice: 'auto',
         max_tokens: chatMaxTokens(),
       }, true, { signal });
@@ -706,7 +723,10 @@ window.AI = (() => {
         });
         messages.push({ role: 'tool', tool_call_id: callId, content: JSON.stringify(result) });
       }
-      if (round === 7) finalText = '本轮工具调用已达次数上限，尚未完成的编辑请让学生再次提出。';
+      if (round === MAX_TOOL_ROUNDS - 1) hitLimit = true;
+    }
+    if (hitLimit) {
+      finalText = `${finalText ? finalText.replace(/\s+$/, '') + '\n\n' : ''}本轮工具调用已达上限（${MAX_TOOL_ROUNDS} 轮），为保证结果可核对已暂停。\n\n${toolHandoff(edits)}\n\n请学生说「继续整理」，我会从上面的未完成项接着做，不会重头开始。`;
     }
     const okCount = edits.filter(e => e.result?.ok).length;
     const editSummary = edits.length
