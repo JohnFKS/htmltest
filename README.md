@@ -129,6 +129,20 @@
 
 ### 🤖 大模型接入（可调参）
 - 支持 4 类主流协议：**OpenAI 兼容**（DeepSeek / 通义 compatible-mode / OpenAI / Moonshot / GLM / vLLM / Ollama / Dots…）、**Azure OpenAI**、**Anthropic Messages**、**Google Gemini**。选择协议后适配层自动构造 `/chat/completions`、`/openai/deployments/{deployment}/...`、`/v1/messages`、`/models/{model}:generateContent` 等请求路径；也可在 baseUrl 直接填完整接口地址
+- **内置 8 个可靠免费源**：参考 [Free-LLM](https://github.com/nejib1/Free-LLM) 2026-11-30 目录，按 `verified` + 长期免费 / 可续额度筛选。首次打开应用自动写入「设置 → Agent 配置管理」；只需填入自己的免费 Key，列表会显示额度说明和「获取免费 Key」链接，「恢复免费源」可一键补齐。项目**不内置任何 API Key**。
+
+| 免费源 | 协议 / baseUrl | 默认模型（对话 / 视觉） | 免费额度（以官网为准） |
+| :-- | :-- | :-- | :-- |
+| Google AI Studio | Gemini `https://generativelanguage.googleapis.com/v1beta` | `gemini-3.8-flash` / 同模型 | 永久免费档，Flash 系 1M 上下文，按模型限流 |
+| Groq | OpenAI 兼容 `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b` / — | 约 30 RPM、1000 请求/日、20 万 token/日 |
+| OpenRouter | OpenAI 兼容 `https://openrouter.ai/api/v1` | `google/gemma-4-31b-it:free` / `nvidia/nemotron-3.5-super-vl:free` | 20 RPM、50 请求/日；多免费模型可切换 |
+| Z.AI GLM | OpenAI 兼容 `https://api.z.ai/api/paas/v4` | `glm-4.7-flash` / `glm-4.6v-flash` | Flash 免费档约 1000 请求/日，中文稳定 |
+| Inferbase | OpenAI 兼容 `https://api.inferbase.ai/v1` | `deepseek-v4-flash` / — | 100 次/日、0.5 美元/日、5000 请求/月 |
+| Hanzo AI | OpenAI 兼容 `https://api.hanzo.ai/v1` | `hanzo/zen` / `zen-vl` | 约 50 请求/日 |
+| OrcaRouter | OpenAI 兼容 `https://api.orcarouter.ai/v1` | `z-ai/glm-5.3-flash-free` / — | 10 RPM、50 请求/日，00:00 UTC 重置 |
+| Cohere | OpenAI 兼容 `https://api.cohere.ai/compatibility/v1` | `command-a-03-2025` / `command-a-vision-07-2025` | 试用 Key 约 1000 次/月、20 RPM |
+
+> 免费额度与模型会变化；遇到 429 时用顶栏「Agent」切到另一个源，或按设置页里的链接重新申请 Key。不要选择需要信用卡的“免费试用”源，也不要把 Key 写进导出文件分享给他人。
 - 请求与响应统一归一化：`tools` / `tool_choice` / `tool_calls` 可跨协议使用，system 消息与工具结果会转成各协议的等价结构；OpenAI 图片块会转成 Anthropic `image` 与 Gemini `inline_data`，圈选提问 / 手写照片不再只对 Anthropic / Gemini 发送 JSON 文本
 - 认证方式可选 `Authorization: Bearer`、`api-key` 请求头；Anthropic 用 `x-api-key` + `anthropic-version`，Gemini 用 `x-goog-api-key`，Azure 用 `api-key`。另可配置 OpenAI-Organization / Project、自定义请求头与自定义请求体 JSON（认证头与传输头禁止被配置覆盖）
 - **稳定性 / 超时治理**：`读取超时` 默认 180 秒、`自动重试` 默认 1 次，429 / 5xx / 网络抖动 / socket timeout 均按指数退避重试并尊重 `Retry-After`；最终超时返回 `code=timeout`、HTTP 504 与可操作提示，不再笼统报「代理异常：The read operation timed out」。前端按超时 / 限流 / 请求格式分别提示，并支持「停止」按钮通过 `AbortSignal` 取消生成
@@ -155,7 +169,7 @@ python3 server.py
 
 > 产品愿景与后续计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-**接入真实 AI**：设置页选择接口协议，填写 baseUrl（如 `https://api.deepseek.com/v1`）、API Key、模型名 → 「连接测试」；Azure 还需部署名与 api-version，Anthropic / Gemini 按协议填对应 Key 与模型。遇到 `read operation timed out` 时打开「兼容性与高级设置」增大读取超时 / 自动重试，或关闭 temperature、缩短上下文。Key 仅存本机 `data/config.json`，所有调用经本地服务器代理。
+**接入真实 AI**：最简单的方式是打开「设置 → Agent 配置管理」，点任一内置免费源的「切换」，再到上方填入该平台免费申请的 API Key → 「连接测试」；也可自定义协议 / baseUrl / 模型名。Azure 还需部署名与 api-version，Anthropic / Gemini 按协议填对应 Key 与模型。遇到 `read operation timed out` 时打开「兼容性与高级设置」增大读取超时 / 自动重试，或关闭 temperature、缩短上下文。Key 仅存本机 `data/config.json`，所有调用经本地服务器代理。
 
 ## 🏗️ 架构
 

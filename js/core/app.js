@@ -16,6 +16,7 @@ window.App = {
 
   async init() {
     await Store.init();
+    await AgentProfiles.ensureFreePresets({ activate: true });
     Ktx.init();
     this.buildNav();
     this.buildCaptureButton();

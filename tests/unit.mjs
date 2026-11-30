@@ -836,6 +836,14 @@ test('Agent 配置：导入去重、一键切换与导出隐藏密钥', async ()
     assert.equal(P.all().length, 1);
     assert.ok(saves >= 5, '每次变更都应落盘');
 
+    const free = await P.ensureFreePresets();
+    assert.equal(free.added, P.FREE_PRESETS.length, '应一次补齐全部内置免费源');
+    const freeList = P.all().filter(p => p.source === 'free');
+    assert.equal(freeList.length, P.FREE_PRESETS.length);
+    assert.ok(freeList.every(p => !p.apiKey && p.freeId && p.keyHelpUrl && p.limits), '免费源不得内置密钥，且需带说明与 Key 链接');
+    const again = await P.ensureFreePresets();
+    assert.equal(again.added, 0, '重复补齐不应产生重复配置');
+
     await P.switchModal();
     assert.ok(!modalBody.includes('key-c'), '切换弹窗不得展示密钥');
   } finally {
@@ -845,13 +853,16 @@ test('Agent 配置：导入去重、一键切换与导出隐藏密钥', async ()
 
 test('Agent 配置：设置页、顶栏、服务端与脚本接线（源码契约）', () => {
   const settings = readFileSync(path.join(ROOT, 'js/views/settings.js'), 'utf8');
-  for (const id of ['agent-save-current', 'agent-import', 'agent-paste', 'agent-export', 'agent-profile-list', 'agent-count']) {
+  for (const id of ['agent-save-current', 'agent-import', 'agent-paste', 'agent-export', 'agent-free-reset', 'agent-profile-list', 'agent-count']) {
     assert.ok(settings.includes(id), `设置页缺少 ${id}`);
   }
   assert.ok(settings.includes('AgentProfiles.importProfiles') && settings.includes('AgentProfiles.apply'), '设置页应接入导入与切换');
+  assert.ok(settings.includes('AgentProfiles.ensureFreePresets({ reset: true })'), '设置页应支持一键恢复免费源');
+  assert.ok(settings.includes('agent-profile-key') && settings.includes('获取免费 Key'), '免费源应提供 Key 获取入口');
   assert.ok(settings.includes('agentProfiles: (Store.config.agentProfiles || []).map'), '整库备份导出也应隐藏历史配置密钥');
   const app = readFileSync(path.join(ROOT, 'js/core/app.js'), 'utf8');
   assert.ok(app.includes('btn-agent-switch') && app.includes('AgentProfiles.switchModal()'), '顶栏应有快速切换入口');
+  assert.ok(app.includes('AgentProfiles.ensureFreePresets({ activate: true })'), '首次运行应自动补齐免费源');
   const server = readFileSync(path.join(ROOT, 'server.py'), 'utf8');
   assert.ok(server.includes('"agentProfiles": []') && server.includes('cfg.setdefault("agentProfiles"'), '服务端应有默认值');
   assert.ok(readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes('/js/core/agent-profiles.js'), '页面应加载 Agent 配置模块');

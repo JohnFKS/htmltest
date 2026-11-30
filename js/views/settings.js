@@ -93,12 +93,13 @@ Views.settings = {
         <!-- Agent 配置管理 -->
         <div class="card">
           <div class="card-title">🧭 Agent 配置管理 <span class="chip" id="agent-count">${AgentProfiles.all().length}</span></div>
-          <div class="field-hint">把当前大模型配置存为预设，或导入以前的配置 JSON；历史配置保存在本机，可一键切换。导出默认隐藏 API Key。</div>
+          <div class="field-hint">已内置 8 个经 Free-LLM 目录筛选的免费源（Google / Groq / OpenRouter / GLM / Inferbase / Hanzo / OrcaRouter / Cohere）。选中后只需在上方填入自己的免费 API Key；项目不内置任何密钥。</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
             <button class="btn btn-sm" id="agent-save-current">保存当前配置</button>
             <button class="btn btn-sm" id="agent-import">导入 JSON 文件</button>
             <button class="btn btn-sm" id="agent-paste">粘贴 JSON</button>
             <button class="btn btn-sm" id="agent-export">导出全部</button>
+            <button class="btn btn-sm" id="agent-free-reset">恢复免费源</button>
           </div>
           <div id="agent-profile-list"></div>
         </div>
@@ -234,8 +235,11 @@ Views.settings = {
       listEl.innerHTML = profiles.length ? profiles.map(p => `
         <div class="agent-profile-row${p.id === active ? ' active' : ''}" data-profile="${p.id}">
           <div class="agent-profile-info">
-            <b>${U.esc(AgentProfiles.displayName(p))}</b>
-            <span>${U.esc(p.chatModel || '未指定模型')} · ${U.esc((p.baseUrl || '').replace(/^https?:\/\//, '').slice(0, 42))}${p.apiKey ? ' · 含密钥' : ''}</span>
+            <b>${U.esc(AgentProfiles.displayName(p))}${p.freeTier ? ` <span class="chip">${U.esc(p.freeTier)}</span>` : ''}</b>
+            <span>${U.esc(p.chatModel || '未指定模型')} · ${U.esc((p.baseUrl || '').replace(/^https?:\/\//, '').slice(0, 42))}${p.apiKey ? ' · 含密钥' : ' · 待填 Key'}</span>
+            ${p.note ? `<div class="agent-profile-note">${U.esc(p.note)}</div>` : ''}
+            ${p.limits ? `<div class="agent-profile-limit">额度：${U.esc(p.limits)}</div>` : ''}
+            ${p.keyHelpUrl && /^https?:\/\//i.test(p.keyHelpUrl) ? `<a class="agent-profile-key" href="${U.esc(p.keyHelpUrl)}" target="_blank" rel="noopener">获取免费 Key ↗</a>` : ''}
           </div>
           <div class="agent-profile-ops">
             ${p.id === active ? '<span class="chip chip-good">当前</span>' : '<button class="btn btn-ghost btn-sm" data-act="use">切换</button>'}
@@ -276,6 +280,11 @@ Views.settings = {
       await AgentProfiles.saveCurrent(name);
       renderProfiles();
       UI.toast('当前大模型配置已保存到历史', 'success');
+    };
+    container.querySelector('#agent-free-reset').onclick = async () => {
+      const r = await AgentProfiles.ensureFreePresets({ reset: true });
+      renderProfiles();
+      UI.toast(`已恢复免费源：新增 ${r.added} 个、更新 ${r.updated} 个（保留已填 Key）`, 'success');
     };
     container.querySelector('#agent-import').onclick = () => {
       const input = document.createElement('input');
