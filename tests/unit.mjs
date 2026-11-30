@@ -1091,6 +1091,21 @@ test('OpenRouter 429：区分平台额度/每分钟限流与上游 provider 限�
   assert.ok(readme.includes('20 次/分钟') && readme.includes('1000 次'), 'README 应写明免费模型限流规则');
 });
 
+test('设置页：分区导航 + 宽卡两列网格布局（源码契约）', () => {
+  const src = readFileSync(path.join(ROOT, 'js/views/settings.js'), 'utf8');
+  for (const id of ['settings-ai', 'settings-agents', 'settings-sim', 'settings-import', 'settings-prompts', 'settings-data']) {
+    assert.ok(src.includes(`id="${id}"`), `设置页缺少分区锚点 ${id}`);
+  }
+  assert.ok(src.includes('class="settings-nav"') && src.includes('href="#settings-ai"'), '应有分区跳转导航');
+  assert.ok(src.includes('class="card card-wide"'), '长内容卡片应横跨整行');
+  const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  for (const s of ['.settings-nav a', '.settings-grid > .card.card-wide',
+                   '.settings-grid .form-row { flex-wrap: wrap; }',
+                   '.settings-grid > .card + .card { margin-top: 0; }']) {
+    assert.ok(css.includes(s), `样式缺少 ${s}`);
+  }
+});
+
 test('OpenRouter 模型列表：服务端归一化 + 设置页搜索筛选与一键填入', () => {
   const providers = readFileSync(path.join(ROOT, 'ai_providers.py'), 'utf8');
   for (const s of ['def openrouter_models', 'output_modalities', 'supported_parameters', 'most-popular',

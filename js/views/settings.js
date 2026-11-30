@@ -9,29 +9,48 @@ Views.settings = {
     container.innerHTML = `
       <h1 class="page-title">设置</h1>
       <div class="page-sub">配置大模型 API、调参提示词与相似度算法、管理数据</div>
+      <nav class="settings-nav" aria-label="设置分区导航">
+        <a href="#settings-ai">🤖 大模型</a>
+        <a href="#settings-agents">🧭 Agent</a>
+        <a href="#settings-sim">📐 相似度</a>
+        <a href="#settings-import">📥 导入</a>
+        <a href="#settings-prompts">✍️ 提示词</a>
+        <a href="#settings-data">💾 数据</a>
+      </nav>
       <div class="settings-grid">
         <!-- AI 配置 -->
-        <div class="card">
+        <div class="card card-wide" id="settings-ai">
           <div class="card-title">🤖 大模型 API <span id="ai-status" class="chip ${Store.aiLive() ? 'chip-good' : ''}">${Store.aiLive() ? '已配置' : '未配置（演示模式）'}</span></div>
-          <div class="field">
-            <label class="field-label">接口协议</label>
-            <select class="select" id="ai-provider">
-              <option value="openai" ${(ai.provider || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（DeepSeek / 通义 / Moonshot / GLM / vLLM / Ollama…）</option>
-              <option value="azure" ${ai.provider === 'azure' ? 'selected' : ''}>Azure OpenAI</option>
-              <option value="anthropic" ${ai.provider === 'anthropic' ? 'selected' : ''}>Anthropic Messages</option>
-              <option value="gemini" ${ai.provider === 'gemini' ? 'selected' : ''}>Google Gemini</option>
-            </select>
-            <div class="field-hint" id="ai-provider-hint">自动拼接 /chat/completions；也可直接填完整接口地址</div>
+          <div class="form-row">
+            <div class="field">
+              <label class="field-label">接口协议</label>
+              <select class="select" id="ai-provider">
+                <option value="openai" ${(ai.provider || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（DeepSeek / 通义 / Moonshot / GLM / vLLM / Ollama…）</option>
+                <option value="azure" ${ai.provider === 'azure' ? 'selected' : ''}>Azure OpenAI</option>
+                <option value="anthropic" ${ai.provider === 'anthropic' ? 'selected' : ''}>Anthropic Messages</option>
+                <option value="gemini" ${ai.provider === 'gemini' ? 'selected' : ''}>Google Gemini</option>
+              </select>
+              <div class="field-hint" id="ai-provider-hint">自动拼接 /chat/completions；也可直接填完整接口地址</div>
+            </div>
+            <div class="field">
+              <label class="field-label">接口地址 baseUrl</label>
+              <input class="input" id="ai-url" value="${U.esc(ai.baseUrl)}" placeholder="https://api.deepseek.com/v1 或 https://api.openai.com/v1">
+              <div class="field-hint">OpenAI 兼容接口以 /v1 结尾会自动拼接 /chat/completions；Azure / Anthropic / Gemini 由适配层自动构造</div>
+            </div>
           </div>
-          <div class="field">
-            <label class="field-label">接口地址 baseUrl</label>
-            <input class="input" id="ai-url" value="${U.esc(ai.baseUrl)}" placeholder="https://api.deepseek.com/v1 或 https://api.openai.com/v1">
-            <div class="field-hint">OpenAI 兼容接口以 /v1 结尾会自动拼接 /chat/completions；Azure / Anthropic / Gemini 由适配层自动构造</div>
-          </div>
-          <div class="field">
-            <label class="field-label">API Key</label>
-            <input class="input" id="ai-key" type="password" value="${U.esc(ai.apiKey)}" placeholder="sk-… / sk-or-v1-…">
-            <div class="field-hint" id="ai-key-hint">仅保存在本机 data/config.json，经本地服务器代理调用</div>
+          <div class="form-row">
+            <div class="field">
+              <label class="field-label">API Key</label>
+              <input class="input" id="ai-key" type="password" value="${U.esc(ai.apiKey)}" placeholder="sk-… / sk-or-v1-…">
+              <div class="field-hint" id="ai-key-hint">仅保存在本机 data/config.json，经本地服务器代理调用</div>
+            </div>
+            <div class="field">
+              <label class="field-label">认证方式</label>
+              <select class="select" id="ai-auth">
+                <option value="bearer" ${(ai.authStyle || 'bearer') === 'bearer' ? 'selected' : ''}>Authorization: Bearer（OpenAI 标准）</option>
+                <option value="apikey" ${ai.authStyle === 'apikey' ? 'selected' : ''}>api-key 请求头（Dots 等平台）</option>
+              </select>
+            </div>
           </div>
           <div class="form-row">
             <div class="field">
@@ -63,11 +82,8 @@ Views.settings = {
               <input class="input" id="ai-embed" value="${U.esc(ai.embedModel)}" placeholder="text-embedding-3-small 等">
             </div>
             <div class="field">
-              <label class="field-label">认证方式</label>
-              <select class="select" id="ai-auth">
-                <option value="bearer" ${(ai.authStyle || 'bearer') === 'bearer' ? 'selected' : ''}>Authorization: Bearer（OpenAI 标准）</option>
-                <option value="apikey" ${ai.authStyle === 'apikey' ? 'selected' : ''}>api-key 请求头（Dots 等平台）</option>
-              </select>
+              <label class="field-label">温度 temperature（${ai.temperature}）</label>
+              <input type="range" id="ai-temp" min="0" max="1" step="0.1" value="${ai.temperature}">
             </div>
           </div>
           <details class="ai-advanced" id="ai-advanced" style="margin-top:10px">
@@ -93,11 +109,7 @@ Views.settings = {
             <div class="field"><label class="field-label">自定义请求体字段（JSON 对象）</label><textarea class="textarea" id="ai-extra-body" rows="3" placeholder='{"top_p": 0.9}'>${U.esc(ai.extraBody || '')}</textarea></div>
             <div class="field-hint">遇到「read operation timed out」：增大读取超时 / 开启重试；慢推理模型可关闭 temperature、改用 max_completion_tokens 或缩短上下文。</div>
           </details>
-          <div class="field">
-            <label class="field-label">温度 temperature（${ai.temperature}）</label>
-            <input type="range" id="ai-temp" min="0" max="1" step="0.1" value="${ai.temperature}">
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button class="btn btn-primary" id="ai-save">保存配置</button>
             <button class="btn" id="ai-test">连接诊断</button>
           </div>
@@ -105,7 +117,7 @@ Views.settings = {
         </div>
 
         <!-- Agent 配置管理 -->
-        <div class="card">
+        <div class="card" id="settings-agents">
           <div class="card-title">🧭 Agent 配置管理 <span class="chip" id="agent-count">${AgentProfiles.all().length}</span></div>
           <div class="field-hint">已内置 8 个经 Free-LLM 目录筛选的免费源（Google / Groq / OpenRouter / GLM / Inferbase / Hanzo / OrcaRouter / Cohere）。选中后只需在上方填入自己的免费 API Key；项目不内置任何密钥。</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
@@ -119,7 +131,7 @@ Views.settings = {
         </div>
 
         <!-- 相似度参数 -->
-        <div class="card">
+        <div class="card" id="settings-sim">
           <div class="card-title">📐 相似度算法参数</div>
           <div class="field-hint">混合分 = wJ×bigram-Jaccard + wT×TF-IDF余弦 + wK×关键词重叠（权重和应为 1）</div>
           <div class="slider-row"><span>bigram Jaccard 权重 wJ</span></div>
@@ -139,7 +151,7 @@ Views.settings = {
         </div>
 
         <!-- 导入查重 -->
-        <div class="card">
+        <div class="card" id="settings-import">
           <div class="card-title">📥 导入查重与自动合并</div>
           <div class="field-hint">对笔记（MD / HTML / PDF）与题库（MD）导入生效：先按归一化签名精确去重，再按相似度阈值自动合并；合并保留原 ID 与来源记录，不删除已有内容。</div>
           <label class="checkbox-row"><input type="checkbox" id="imp-dedupe" ${imp.dedupe !== false ? 'checked' : ''}><span>启用导入查重</span></label>
@@ -152,13 +164,13 @@ Views.settings = {
         </div>
 
         <!-- 提示词 -->
-        <div class="card">
+        <div class="card card-wide" id="settings-prompts">
           <div class="card-title">✍️ 提示词（全部可编辑，调参即改这里）</div>
           <div id="prompts"></div>
         </div>
 
         <!-- 数据管理 -->
-        <div class="card">
+        <div class="card card-wide" id="settings-data">
           <div class="card-title">💾 数据管理</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn" id="data-export">导出全部数据（JSON）</button>
