@@ -761,6 +761,11 @@ window.NoteChat = (() => {
       // 整理文件夹时无需打开笔记（面向全部笔记/题库/卡片），其余编辑仍需当前笔记作为上下文。
       const folderTask = FOLDER_INTENT_RE.test(question);
       const useAgent = agentMode && Store.aiLive() && (!!note || folderTask) && wantsToolCall(question, selection);
+      // 文件夹整理面向全部内容，无需打开笔记；但写操作必须显式开启编辑模式（每项都有确认弹窗）。
+      // 普通模式下直接提示开启方式，避免模型只回一句"我做不到"而学生不知道原因。
+      if (folderTask && !agentMode && Store.aiLive()) {
+        UI.toast('管理文件夹需先开启编辑模式：点对话栏右上角 ✎，再重新提问', 'info');
+      }
       // @ 引用与全局检索：refsText 携带引用全文，digest 让模型知道全局有什么，onRead 供 search/read 工具
       const refs = opts.refs || [];
       const refsText = refs.map(r => NoteRefs.resolve(r).text).join('\n\n');

@@ -168,13 +168,26 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
+    @staticmethod
+    def client_gone(exc):
+        """是否为客户端提前断开（取消请求/超时/关闭页面）；Windows 常见 10053/10054/10058。"""
+        return isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)) or (
+            isinstance(exc, OSError) and getattr(exc, "winerror", None) in (10053, 10054, 10058)
+        )
+
     def send_json(self, obj, status=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError as e:
+            if not self.client_gone(e):
+                raise
+            # 浏览器已取消请求：属正常现象，标记连接关闭，避免再往坏掉的 socket 写
+            self.close_connection = True
 
     def read_json(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -193,11 +206,16 @@ class Handler(SimpleHTTPRequestHandler):
                 data = f.read()
         except OSError:
             return self.send_json({"error": "文件读取失败"}, 500)
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError as e:
+            if not self.client_gone(e):
+                raise
+            self.close_connection = True
 
     # ---------- 路由 ----------
     def do_GET(self):
@@ -305,7 +323,7 @@ class Handler(SimpleHTTPRequestHandler):
             kind = "chat" if path.endswith("chat") else "embed"
             try:
                 cfg = load_json(CONFIG_PATH, DEFAULT_CONFIG)
-                return self.send_json(proxy_ai(data, cfg, kind))
+                result = proxy_ai(data, cfg, kind)
             except AIProxyError as e:
                 return self.send_json({
                     "error": e.message, "code": e.code, "status": e.status, "retryable": e.retryable,
@@ -315,6 +333,9 @@ class Handler(SimpleHTTPRequestHandler):
                     "error": f"代理内部异常：{type(e).__name__}: {str(e)[:200]}",
                     "code": "proxy_error", "status": 500, "retryable": False,
                 }, 500)
+            # 把网络发送与上游调用分开：客户端中途取消时，send_json 会安静地丢弃这次响应，
+            # 不再被上层 except 当成代理错误、更不会二次写回产生 ConnectionAborted 堆栈。
+            return self.send_json(result)
 
         return self.send_json({"error": f"未知接口 {path}"}, 404)
 
