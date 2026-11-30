@@ -32,6 +32,34 @@ def sanitize(text, api_key=""):
     return s[:400]
 
 
+def is_openrouter(base_url):
+    """识别 OpenRouter 接口（含自定义端口/子域），用于强制 Bearer 认证与 Key 格式预检。"""
+    host = (urllib.parse.urlsplit(str(base_url or "")).hostname or "").lower()
+    return host == "openrouter.ai" or host.endswith(".openrouter.ai")
+
+
+def upstream_error(text, api_key=""):
+    """从上游错误 JSON 中提取 code/message，让 401/402 给出可操作的原文提示。"""
+    code, message = "", ""
+    try:
+        obj = json.loads(text)
+        if isinstance(obj, dict):
+            err = obj.get("error")
+            if isinstance(err, dict):
+                code = str(err.get("code") or "")
+                message = str(err.get("message") or "")
+                meta = err.get("metadata")
+                if not message and isinstance(meta, dict):
+                    message = str(meta.get("message") or "")
+            elif isinstance(obj.get("message"), str):
+                message = obj["message"]
+        elif isinstance(obj, str):
+            message = obj
+    except (ValueError, TypeError):
+        pass
+    return sanitize(code, api_key)[:60], sanitize(message, api_key)[:300]
+
+
 def chat_text(value):
     """把 message.content 归一为文本（字符串 / 内容块 / 对象）。"""
     if value is None:
@@ -128,6 +156,11 @@ def build_headers(ai):
         if name.lower() in ("host", "content-length", "connection", "authorization", "api-key", "x-api-key", "x-goog-api-key"):
             continue  # 认证头与传输头由本模块控制，避免配置注入覆盖
         headers[name[:100]] = value[:500]
+    # OpenRouter 只识别 Authorization: Bearer。若误选 api-key 认证，上游会回
+    # 401 "No auth credentials found"——这里统一强制覆盖，避免凭证发错头。
+    if is_openrouter(ai.get("baseUrl")) and _provider(ai) == "openai":
+        headers.pop("api-key", None)
+        headers["Authorization"] = f"Bearer {key}"
     return headers
 
 
@@ -432,7 +465,9 @@ def post_json(url, headers, body, ai):
             except (ValueError, TypeError):
                 raise AIProxyError(f"上游返回不是合法 JSON：{sanitize(text)}", "bad_response")
         except urllib.error.HTTPError as e:
-            detail = sanitize(e.read().decode("utf-8", errors="replace"), api_key)
+            raw_err = e.read().decode("utf-8", errors="replace")
+            detail = sanitize(raw_err, api_key)
+            ec, em = upstream_error(raw_err, api_key)
             retryable = e.code == 429 or 500 <= e.code < 600
             if retryable and attempt < retries:
                 wait = min(4.0, 0.6 * (2 ** attempt))
@@ -444,8 +479,18 @@ def post_json(url, headers, body, ai):
                 time.sleep(wait)
                 attempt += 1
                 continue
-            code = "rate_limited" if e.code == 429 else "http_error"
-            raise AIProxyError(f"上游 API 错误 {e.code}：{detail}", code, e.code, retryable)
+            code = "rate_limited" if e.code == 429 else ("bad_key" if e.code in (401, 403) else "http_error")
+            msg = f"上游 API 错误 {e.code}"
+            if ec:
+                msg += f"（{ec}）"
+            msg += f"：{em or detail}"
+            if e.code in (401, 403):
+                msg += "。请确认 Key 已正确传入、未删除/过期，且只用 Bearer 认证；不要把 Key 写进 URL。"
+                if is_openrouter(ai.get("baseUrl")):
+                    msg += " OpenRouter 要求 Authorization: Bearer sk-or-v1-…，api-key 请求头不会被识别。"
+            elif e.code == 402:
+                msg += "。额度不足不是认证失败：请检查账户余额与该 Key 的 credit limit。"
+            raise AIProxyError(msg, code, e.code, retryable)
         except (socket.timeout, TimeoutError) as e:
             if attempt < retries:
                 time.sleep(0.6 * (2 ** attempt))
@@ -469,9 +514,23 @@ def post_json(url, headers, body, ai):
 
 def proxy_ai(payload, cfg, kind):
     """统一入口。payload/messages 保持前端的 OpenAI 形态，返回同样归一化的结果。"""
-    ai = cfg.get("ai") or {}
+    ai = dict(cfg.get("ai") or {})
     if not ai.get("baseUrl") or not ai.get("apiKey"):
         raise AIProxyError("AI API 未配置：请在「设置」页填写接口地址与 API Key", "bad_config", 400)
+    if is_openrouter(ai.get("baseUrl")) and _provider(ai) == "openai":
+        # 去掉复制粘贴常见的引号/空白；SDK 回退到 OPENAI_API_KEY 是 401 的高频原因。
+        key = str(ai.get("apiKey") or "").strip().strip('"').strip("'").strip()
+        ai["apiKey"] = key
+        if key.startswith("sk-") and not key.startswith("sk-or-v1-"):
+            raise AIProxyError(
+                "OpenRouter Key 格式不对：应以 sk-or-v1- 开头。当前是其他平台的 sk- Key"
+                "（常见原因是 SDK 回退到了 OPENAI_API_KEY），请到 OpenRouter → API keys 重新复制并显式传入。",
+                "bad_key", 401)
+        if key.startswith("sk-or-v1-") and not re.fullmatch(r"sk-or-v1-[0-9a-f]{64}", key):
+            raise AIProxyError(
+                f"OpenRouter Key 格式异常：应为 sk-or-v1- 加 64 位小写十六进制（共 73 字符），"
+                f"当前 {len(key)} 字符。请重新复制，避免带入空格、引号或换行。",
+                "bad_key", 401)
     model = payload.get("model") or ai.get("chatModel" if kind == "chat" else "embedModel") or ""
     if not model and _provider(ai) != "azure":
         raise AIProxyError(f"未设置{'对话' if kind == 'chat' else '向量'}模型", "bad_config", 400)

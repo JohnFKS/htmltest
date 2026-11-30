@@ -145,6 +145,7 @@
 > 免费额度与模型会变化；遇到 429 时用顶栏「Agent」切到另一个源，或按设置页里的链接重新申请 Key。不要选择需要信用卡的“免费试用”源，也不要把 Key 写进导出文件分享给他人。
 - 请求与响应统一归一化：`tools` / `tool_choice` / `tool_calls` 可跨协议使用，system 消息与工具结果会转成各协议的等价结构；OpenAI 图片块会转成 Anthropic `image` 与 Gemini `inline_data`，圈选提问 / 手写照片不再只对 Anthropic / Gemini 发送 JSON 文本
 - 认证方式可选 `Authorization: Bearer`、`api-key` 请求头；Anthropic 用 `x-api-key` + `anthropic-version`，Gemini 用 `x-goog-api-key`，Azure 用 `api-key`。另可配置 OpenAI-Organization / Project、自定义请求头与自定义请求体 JSON（认证头与传输头禁止被配置覆盖）
+- **OpenRouter 401 自动修复 / 诊断**：baseUrl 指向 `openrouter.ai` 时，代理层强制使用 `Authorization: Bearer`（`api-key` 头不会被 OpenRouter 识别，正是 `No auth credentials found` 的常见原因），并对 Key 做 `sk-or-v1-` + 64 位十六进制（73 字符）格式预检，拦截误用其他平台 `sk-` Key / SDK 回退 `OPENAI_API_KEY` 的情况。设置页「连接诊断」会先做本地检查再发真实请求，401/402 显示上游 `error.code` + `error.message` 原文及对应排查提示
 - **稳定性 / 超时治理**：`读取超时` 默认 180 秒、`自动重试` 默认 1 次，429 / 5xx / 网络抖动 / socket timeout 均按指数退避重试并尊重 `Retry-After`；最终超时返回 `code=timeout`、HTTP 504 与可操作提示，不再笼统报「代理异常：The read operation timed out」。前端按超时 / 限流 / 请求格式分别提示，并支持「停止」按钮通过 `AbortSignal` 取消生成
 - 推理模型兼容项：`omitTemperature` 可关闭 `temperature`，`max_completion_tokens` 可替代 `max_tokens`，`reasoning_effort` 可透传 `low / medium / high`；上游拒绝工具参数或 token 字段时会自动降级简化请求后重试一次
 - 错误详情统一脱敏并截断，避免把密钥或上游 header/body 原样回显

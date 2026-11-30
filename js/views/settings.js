@@ -30,8 +30,8 @@ Views.settings = {
           </div>
           <div class="field">
             <label class="field-label">API Key</label>
-            <input class="input" id="ai-key" type="password" value="${U.esc(ai.apiKey)}" placeholder="sk-…">
-            <div class="field-hint">仅保存在本机 data/config.json，经本地服务器代理调用</div>
+            <input class="input" id="ai-key" type="password" value="${U.esc(ai.apiKey)}" placeholder="sk-… / sk-or-v1-…">
+            <div class="field-hint" id="ai-key-hint">仅保存在本机 data/config.json，经本地服务器代理调用</div>
           </div>
           <div class="form-row">
             <div class="field">
@@ -85,7 +85,7 @@ Views.settings = {
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-primary" id="ai-save">保存配置</button>
-            <button class="btn" id="ai-test">连接测试</button>
+            <button class="btn" id="ai-test">连接诊断</button>
           </div>
           <div class="field-hint" id="ai-test-result"></div>
         </div>
@@ -176,34 +176,70 @@ Views.settings = {
       const el = container.querySelector('#ai-provider-hint');
       if (el) el.textContent = PROVIDER_HINTS[container.querySelector('#ai-provider').value] || '';
     };
-    container.querySelector('#ai-provider').onchange = updateProviderHint;
+    // OpenRouter 认证诊断：只认 Authorization: Bearer，Key 为 sk-or-v1- + 64 位十六进制。
+    const hostOf = url => { try { return new URL(String(url || '')).hostname.toLowerCase(); } catch (e) { return ''; } };
+    const isOpenRouter = url => /(^|\.)openrouter\.ai$/.test(hostOf(url));
+    const cleanKey = v => String(v || '').trim().replace(/^["']|["']$/g, '').trim();
+    const keyProblem = key => {
+      if (!key) return '✗ API Key 为空';
+      if (key.startsWith('sk-') && !key.startsWith('sk-or-v1-')) return '✗ 这是其他平台的 sk- Key（常见于 SDK 回退到 OPENAI_API_KEY），请到 OpenRouter → API keys 重新复制';
+      if (key.startsWith('sk-or-v1-') && !/^sk-or-v1-[0-9a-f]{64}$/.test(key)) return `✗ Key 格式异常：应为 sk-or-v1- + 64 位小写十六进制（共 73 字符），当前 ${key.length} 字符`;
+      if (key.startsWith('eyJ')) return '· 使用 access token（JWT）：请确认未过期（最长 15 分钟）且该端点接受令牌';
+      return `✓ Key 格式正确（${key.length} 字符）`;
+    };
+    const updateAuthHint = () => {
+      const url = container.querySelector('#ai-url').value.trim();
+      const key = cleanKey(container.querySelector('#ai-key').value);
+      const auth = container.querySelector('#ai-auth');
+      const hint = container.querySelector('#ai-key-hint');
+      if (isOpenRouter(url)) {
+        auth.value = 'bearer';
+        auth.disabled = true;
+        const p = keyProblem(key);
+        hint.textContent = `OpenRouter：认证强制使用 Authorization: Bearer；${p}`;
+        hint.style.color = p.startsWith('✓') ? 'var(--good)' : (p.startsWith('⚠') || p.startsWith('·') ? 'var(--warn)' : 'var(--danger)');
+      } else {
+        auth.disabled = false;
+        hint.textContent = '仅保存在本机 data/config.json，经本地服务器代理调用';
+        hint.style.color = '';
+      }
+    };
+    container.querySelector('#ai-provider').onchange = () => { updateProviderHint(); updateAuthHint(); };
+    container.querySelector('#ai-url').oninput = updateAuthHint;
+    container.querySelector('#ai-key').oninput = updateAuthHint;
+    container.querySelector('#ai-auth').onchange = updateAuthHint;
     updateProviderHint();
+    updateAuthHint();
     container.querySelector('#ai-temp').oninput = e => {
       const label = e.target.previousElementSibling;
       if (label) label.textContent = `温度 temperature（${e.target.value}）`;
     };
-    const collectAI = () => ({
-      ...Store.config.ai,
-      provider: container.querySelector('#ai-provider').value,
-      baseUrl: container.querySelector('#ai-url').value.trim(),
-      apiKey: container.querySelector('#ai-key').value.trim(),
-      chatModel: container.querySelector('#ai-chat').value.trim(),
-      visionModel: container.querySelector('#ai-vision').value.trim(),
-      embedModel: container.querySelector('#ai-embed').value.trim(),
-      authStyle: container.querySelector('#ai-auth').value,
-      azureDeployment: container.querySelector('#ai-azure-deploy').value.trim(),
-      apiVersion: container.querySelector('#ai-api-version').value.trim(),
-      organization: container.querySelector('#ai-org').value.trim(),
-      project: container.querySelector('#ai-project').value.trim(),
-      extraHeaders: container.querySelector('#ai-extra-headers').value.trim(),
-      extraBody: container.querySelector('#ai-extra-body').value.trim(),
-      readTimeout: U.clamp(+container.querySelector('#ai-timeout').value || 180, 10, 900),
-      maxRetries: U.clamp(+container.querySelector('#ai-retries').value || 0, 0, 3),
-      omitTemperature: container.querySelector('#ai-omit-temp').checked,
-      maxCompletionTokens: Math.max(0, +container.querySelector('#ai-max-completion').value || 0),
-      reasoningEffort: container.querySelector('#ai-reasoning').value.trim(),
-      temperature: +container.querySelector('#ai-temp').value,
-    });
+    const collectAI = () => {
+      const baseUrl = container.querySelector('#ai-url').value.trim();
+      return {
+        ...Store.config.ai,
+        provider: container.querySelector('#ai-provider').value,
+        baseUrl,
+        apiKey: cleanKey(container.querySelector('#ai-key').value),
+        chatModel: container.querySelector('#ai-chat').value.trim(),
+        visionModel: container.querySelector('#ai-vision').value.trim(),
+        embedModel: container.querySelector('#ai-embed').value.trim(),
+        // 双保险：即使旧配置里存了 apikey，OpenRouter 也一律按 Bearer 发送
+        authStyle: isOpenRouter(baseUrl) ? 'bearer' : container.querySelector('#ai-auth').value,
+        azureDeployment: container.querySelector('#ai-azure-deploy').value.trim(),
+        apiVersion: container.querySelector('#ai-api-version').value.trim(),
+        organization: container.querySelector('#ai-org').value.trim(),
+        project: container.querySelector('#ai-project').value.trim(),
+        extraHeaders: container.querySelector('#ai-extra-headers').value.trim(),
+        extraBody: container.querySelector('#ai-extra-body').value.trim(),
+        readTimeout: U.clamp(+container.querySelector('#ai-timeout').value || 180, 10, 900),
+        maxRetries: U.clamp(+container.querySelector('#ai-retries').value || 0, 0, 3),
+        omitTemperature: container.querySelector('#ai-omit-temp').checked,
+        maxCompletionTokens: Math.max(0, +container.querySelector('#ai-max-completion').value || 0),
+        reasoningEffort: container.querySelector('#ai-reasoning').value.trim(),
+        temperature: +container.querySelector('#ai-temp').value,
+      };
+    };
 
     // 回填表单（切换 Agent 配置后无需刷新页面）
     const setAIFields = ai => {
@@ -219,6 +255,7 @@ Views.settings = {
       set('#ai-max-completion', ai.maxCompletionTokens || 0); set('#ai-reasoning', ai.reasoningEffort || '');
       container.querySelector('#ai-omit-temp').checked = !!ai.omitTemperature;
       updateProviderHint();
+      updateAuthHint();
       const temp = container.querySelector('#ai-temp');
       if (temp?.previousElementSibling) temp.previousElementSibling.textContent = `温度 temperature（${temp.value}）`;
       const chip = container.querySelector('#ai-status');
@@ -332,21 +369,38 @@ Views.settings = {
       await Store.saveConfig();
       renderProfiles();
       const out = container.querySelector('#ai-test-result');
-      out.textContent = '测试中…';
+      const lines = [];
+      if (isOpenRouter(Store.config.ai.baseUrl)) {
+        lines.push('<span style="color:var(--ink-2)">平台识别：OpenRouter · 认证已强制为 Authorization: Bearer</span>');
+        const p = keyProblem(Store.config.ai.apiKey);
+        const c = p.startsWith('✓') ? 'var(--good)' : (p.startsWith('·') ? 'var(--warn)' : 'var(--danger)');
+        lines.push(`<span style="color:${c}">${U.esc(p)}</span>`);
+      }
+      const flush = extra => { out.innerHTML = lines.concat(extra || []).join('<br>'); };
+      flush(['请求中…']);
       try {
         const r = await Api.aiChat({ messages: [{ role: 'user', content: '只回复四个字：连接成功' }], temperature: 0 });
         const text = String(r.content || '').trim().slice(0, 40);
-        out.innerHTML = `<span style="color:var(--good)">✓ 对话模型连通，返回：${U.esc(text)}</span>`;
+        lines.push(`<span style="color:var(--good)">✓ 对话模型连通，返回：${U.esc(text)}</span>`);
         if ((Store.config.ai.embedModel || '').trim()) {
           try {
             await Api.aiEmbed({ input: ['测试'] });
-            out.innerHTML += '<br><span style="color:var(--good)">✓ 向量模型连通</span>';
+            lines.push('<span style="color:var(--good)">✓ 向量模型连通</span>');
           } catch (e2) {
-            out.innerHTML += `<br><span style="color:var(--warn)">⚠ 向量模型异常：${U.esc(e2.message)}（相似度精排将被跳过）</span>`;
+            lines.push(`<span style="color:var(--warn)">⚠ 向量模型异常：${U.esc(e2.message)}（相似度精排将被跳过）</span>`);
           }
         }
+        flush();
       } catch (e3) {
-        out.innerHTML = `<span style="color:var(--danger)">✗ ${U.esc(e3.message)}</span>`;
+        const msg = String(e3.message || '');
+        const tag = String(e3.code || '') || String(e3.status || 'error');
+        lines.push(`<span style="color:var(--danger)">✗ [${U.esc(tag)}] ${U.esc(msg)}</span>`);
+        if (/401|403|credential|api key|unauthorized|bad_key/i.test(msg) || e3.code === 'bad_key') {
+          lines.push('<span style="color:var(--warn)">排查：① Key 是否以 sk-or-v1- 开头且未删除/过期；② 是否用 Bearer 头（api-key 头 OpenRouter 不认）；③ 复制时别带引号/空格；④ SDK 是否回退到了 OPENAI_API_KEY。</span>');
+        } else if (/402|credit|余额/i.test(msg)) {
+          lines.push('<span style="color:var(--warn)">排查：这是额度不足，不是认证失败，请检查账户余额与该 Key 的 credit limit。</span>');
+        }
+        flush();
       }
     };
 

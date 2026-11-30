@@ -959,6 +959,18 @@ g = A.normalize_chat_response({'candidates':[{'content':{'parts':[{'text':'hi'},
 assert g['content'] == 'hi' and '"x": 2' in g['tool_calls'][0]['function']['arguments']
 assert A.normalize_embed_response({'embedding':{'values':[0.1,0.2]}},'gemini') == {'vectors':[[0.1,0.2]]}
 assert 'sk-secret-123456' not in A.sanitize('bad sk-secret-123456 header', 'sk-secret-123456')
+# OpenRouter：强制 Bearer + Key 格式预检 + 上游错误解析
+orkey = 'sk-or-v1-' + 'a' * 64
+orr = dict(base, baseUrl='https://openrouter.ai/api/v1', apiKey=orkey, authStyle='apikey')
+assert A.is_openrouter(orr['baseUrl'])
+assert A.build_headers(orr)['Authorization'] == 'Bearer ' + orkey
+assert 'api-key' not in A.build_headers(orr)
+assert A.upstream_error('{"error":{"code":"401","message":"No auth credentials found"}}') == ('401', 'No auth credentials found')
+try:
+    A.proxy_ai({'messages':[{'role':'user','content':'hi'}]}, {'ai': dict(orr, apiKey='sk-test-123456')}, 'chat')
+    raise AssertionError('其他平台 sk- Key 应被拦截')
+except A.AIProxyError as e:
+    assert e.code == 'bad_key' and e.status == 401 and 'sk-or-v1-' in e.message
 import base64, socket
 img = 'data:image/png;base64,' + base64.b64encode(b'png').decode()
 img_msgs = [{'role':'user','content':[{'type':'text','text':'看图'},{'type':'image_url','image_url':{'url':img}}]}]
@@ -1008,4 +1020,16 @@ test('大模型配置与对话：兼容协议、超时与取消（源码契约�
   assert.ok(chat.includes('signal: controller.signal'), '对话应创建并传递 AbortSignal');
   assert.ok(provider.includes('}, false, { signal })') && provider.includes('}, true, { signal })'), '取消信号应传到代理');
   assert.ok(provider.includes('imageDataUrl ? [imageDataUrl] : []'), '无图片时不应构造 undefined 图片块');
+});
+
+test('settings：OpenRouter 401 诊断（本地 Key 预检 + 强制 Bearer + 错误原文）', () => {
+  const src = readFileSync(path.join(ROOT, 'js/views/settings.js'), 'utf8');
+  for (const s of ['ai-key-hint', 'isOpenRouter', 'keyProblem', 'updateAuthHint', "auth.value = 'bearer'", "authStyle: isOpenRouter(baseUrl) ? 'bearer'"]) {
+    assert.ok(src.includes(s), `设置页缺少 ${s}`);
+  }
+  assert.ok(src.includes("id=\"ai-test\"") && src.includes('连接诊断'), '连接测试应升级为诊断入口');
+  assert.ok(src.includes('e3.code') && src.includes('bad_key'), '401 应显示错误码与排查提示');
+  const agents = readFileSync(path.join(ROOT, 'ai_providers.py'), 'utf8');
+  assert.ok(agents.includes('def is_openrouter') && agents.includes('def upstream_error'), '代理层应有 OpenRouter 识别与错误解析');
+  assert.ok(agents.includes('bad_key'), 'Key 格式错误应返回明确 code');
 });
