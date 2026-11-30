@@ -1096,12 +1096,20 @@ test('设置页：分区导航 + 宽卡两列网格布局（源码契约）', ()
   for (const id of ['settings-ai', 'settings-agents', 'settings-sim', 'settings-import', 'settings-prompts', 'settings-data']) {
     assert.ok(src.includes(`id="${id}"`), `设置页缺少分区锚点 ${id}`);
   }
-  assert.ok(src.includes('class="settings-nav"') && src.includes('href="#settings-ai"'), '应有分区跳转导航');
-  assert.ok(src.includes('class="card card-wide"'), '长内容卡片应横跨整行');
+  assert.ok(src.includes('class="settings-nav"'), '应有分区跳转导航');
+  for (const id of ['settings-ai', 'settings-agents', 'settings-sim', 'settings-import', 'settings-data', 'settings-prompts']) {
+    assert.ok(src.includes(`data-target="${id}"`), `导航按钮缺少 data-target ${id}`);
+  }
+  assert.ok(!/href="#settings-/.test(src), '不能用 hash 锚点：会被 App 的 hash 路由当成视图名跳回仪表盘');
+  assert.ok(src.includes('scrollIntoView({ behavior: \'smooth\', block: \'start\' })'), '应使用 scrollIntoView 跳转');
+  assert.ok(src.includes("window.removeEventListener('scroll', onSettingsScroll)"), '视图销毁时应解绑滚动监听');
+  assert.ok(src.indexOf('id="settings-data"') < src.indexOf('id="settings-prompts"'), '提示词卡片应在数据卡片之后，保证两列对称');
   const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-  for (const s of ['.settings-nav a', '.settings-grid > .card.card-wide',
-                   '.settings-grid .form-row { flex-wrap: wrap; }',
-                   '.settings-grid > .card + .card { margin-top: 0; }']) {
+  assert.ok(/\.settings-nav \{[\s\S]{0,180}position: sticky; top: var\(--topbar-h\)/.test(css), '分区导航应吸顶');
+  for (const s of ['.settings-nav button', '.settings-nav button.active',
+                   '.settings-grid > .card.card-wide', '.settings-grid .form-row { flex-wrap: wrap; }',
+                   '.settings-grid > .card + .card { margin-top: 0; }',
+                   '.settings-grid > .card > .card-title']) {
     assert.ok(css.includes(s), `样式缺少 ${s}`);
   }
 });

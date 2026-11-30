@@ -10,12 +10,12 @@ Views.settings = {
       <h1 class="page-title">设置</h1>
       <div class="page-sub">配置大模型 API、调参提示词与相似度算法、管理数据</div>
       <nav class="settings-nav" aria-label="设置分区导航">
-        <a href="#settings-ai">🤖 大模型</a>
-        <a href="#settings-agents">🧭 Agent</a>
-        <a href="#settings-sim">📐 相似度</a>
-        <a href="#settings-import">📥 导入</a>
-        <a href="#settings-prompts">✍️ 提示词</a>
-        <a href="#settings-data">💾 数据</a>
+        <button type="button" data-target="settings-ai" class="active">🤖 大模型</button>
+        <button type="button" data-target="settings-agents">🧭 Agent</button>
+        <button type="button" data-target="settings-sim">📐 相似度</button>
+        <button type="button" data-target="settings-import">📥 导入</button>
+        <button type="button" data-target="settings-data">💾 数据</button>
+        <button type="button" data-target="settings-prompts">✍️ 提示词</button>
       </nav>
       <div class="settings-grid">
         <!-- AI 配置 -->
@@ -163,14 +163,8 @@ Views.settings = {
           <div class="field-hint">阈值偏高更保守（只合并几乎相同的），偏低更容易把不同内容并到一起。不确定时可先关闭自动合并，仅保留精确查重。</div>
         </div>
 
-        <!-- 提示词 -->
-        <div class="card card-wide" id="settings-prompts">
-          <div class="card-title">✍️ 提示词（全部可编辑，调参即改这里）</div>
-          <div id="prompts"></div>
-        </div>
-
-        <!-- 数据管理 -->
-        <div class="card card-wide" id="settings-data">
+        <!-- 数据管理（与导入查重并排，保持两列对称） -->
+        <div class="card" id="settings-data">
           <div class="card-title">💾 数据管理</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn" id="data-export">导出全部数据（JSON）</button>
@@ -189,7 +183,37 @@ Views.settings = {
             <label class="checkbox-row" style="opacity:.5"><input type="checkbox" disabled><span>启用本地 OCR 识别手写/照片作答（后续可接 PaddleOCR）</span></label>
           </div>
         </div>
+
+        <!-- 提示词（内容最长，独占整行收尾） -->
+        <div class="card card-wide" id="settings-prompts">
+          <div class="card-title">✍️ 提示词（全部可编辑，调参即改这里）</div>
+          <div id="prompts"></div>
+        </div>
       </div>`;
+
+    // ---------- 分区导航 ----------
+    // 不能用 hash 锚点：App 用 location.hash 做视图路由，会把分区 ID 当成视图名跳回仪表盘。
+    const navButtons = [...container.querySelectorAll('.settings-nav button')];
+    const activateNav = id => navButtons.forEach(b => b.classList.toggle('active', b.dataset.target === id));
+    navButtons.forEach(btn => btn.onclick = () => {
+      const target = container.querySelector('#' + btn.dataset.target);
+      if (!target) return;
+      activateNav(btn.dataset.target);
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    const onSettingsScroll = () => {
+      const topbarH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 54;
+      const edge = topbarH + 90; // 顶栏 + 吸顶分区导航的高度
+      let current = navButtons[0]?.dataset.target;
+      for (const b of navButtons) {
+        const el = container.querySelector('#' + b.dataset.target);
+        if (el && el.getBoundingClientRect().top <= edge) current = b.dataset.target;
+      }
+      activateNav(current);
+    };
+    window.addEventListener('scroll', onSettingsScroll, { passive: true });
+    onSettingsScroll();
+    this._cleanup = () => window.removeEventListener('scroll', onSettingsScroll);
 
     // ---------- AI 配置 ----------
     const PROVIDER_HINTS = {
