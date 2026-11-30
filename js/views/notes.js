@@ -291,6 +291,8 @@ Views.notes = {
                 <button class="btn btn-ghost btn-sm" id="note-toc-toggle" title="显示/隐藏悬浮目录（自动提取 H1-H3 标题）">${Icon.svg('list', 14)} 目录</button>
                 <button class="btn btn-ghost btn-sm" id="note-export-md" title="导出为 Markdown 文件（.md，可再次导入）">${Icon.svg('download', 14)} 导出 MD</button>
                 <button class="btn btn-ghost btn-sm" id="note-export" title="导出为独立 HTML 文件">${Icon.svg('download', 14)} 导出 HTML</button>
+                <button class="btn btn-ghost btn-sm" id="note-export-all-md" title="把所有笔记合并导出为一个 Markdown 文件，可再次导入">${Icon.svg('download', 14)} 全部 MD</button>
+                <button class="btn btn-ghost btn-sm" id="note-export-all-html" title="把所有笔记合并导出为一个 HTML 文件">${Icon.svg('download', 14)} 全部 HTML</button>
               </div>
             </div>
             <div class="editor-toolbar" id="editor-toolbar"></div>
@@ -860,85 +862,105 @@ Views.notes = {
       afterEdit();
     };
 
-    // ---------- 导入 MD 文件生成新笔记 ----------
+    // ---------- 导入 MD 文件（支持多选 + 查重合并） ----------
     container.querySelector('#note-import-md').onclick = () => {
       const input = document.createElement('input');
-      input.type = 'file';
+      input.type = 'file'; input.multiple = true;
       input.accept = '.md,.markdown,.txt,text/plain,text/markdown';
       input.style.display = 'none';
       document.body.appendChild(input);
       input.onchange = async () => {
-        const f = input.files[0];
+        const files = Array.from(input.files || []);
         input.remove();
-        if (!f) return;
-        if (f.size > 5 * 1024 * 1024) return UI.toast('文件超过 5MB 限制', 'warn');
-        const text = await f.text();
-        const html = Sanitize.html(MD.toHtml(text));
-        if (!U.stripHtml(html)) return UI.toast('文件内容为空或无法解析', 'warn');
-        const title = (text.match(/^#\s+(.+)$/m)?.[1]
-          || text.match(/^##?\s+(.+)$/m)?.[1]
-          || f.name.replace(/\.(md|markdown|txt)$/i, '')).trim().slice(0, 40) || f.name;
-        const n = Store.insert('notes', {
-          id: U.uid('note'), title, content: html, folderId: this._folderId || null, createdAt: U.now(), updatedAt: U.now(),
-        });
-        this.currentId = n.id;
-        this.open(n.id, editor, titleInput);
-        Ktx.renderMath(editor);
-        UI.toast(`已导入「${title}」（约 ${Math.round(text.length / 100) / 10} 千字）`, 'success');
+        if (!files.length) return;
+        UI.spinner(true, `正在读取 ${files.length} 个文件…`);
+        const candidates = [];
+        let skipped = 0;
+        try {
+          for (const f of files) {
+            if (f.size > 5 * 1024 * 1024) { skipped++; continue; }
+            const text = await f.text();
+            const html = Sanitize.html(MD.toHtml(text));
+            if (!U.stripHtml(html)) { skipped++; continue; }
+            const title = (text.match(/^#\s+(.+)$/m)?.[1]
+              || text.match(/^##?\s+(.+)$/m)?.[1]
+              || f.name.replace(/\.(md|markdown|txt)$/i, '')).trim().slice(0, 40) || f.name;
+            candidates.push({ title, content: html, fileName: f.name, folderId: this._folderId || null });
+          }
+          const summary = ImportDedupe.importNotes(candidates);
+          if (summary.ids.length) {
+            this.currentId = summary.ids[0];
+            this.open(this.currentId, editor, titleInput);
+            Ktx.renderMath(editor);
+          }
+          UI.toast(`${ImportDedupe.noteReport(summary)}${skipped ? `，${skipped} 个文件过大或为空` : ''}`, 'success');
+        } catch (e) { UI.toast(`导入失败：${e.message}`, 'error'); }
+        finally { UI.spinner(false); }
       };
       input.click();
     };
 
-    // ---------- 导入 HTML 文件生成新笔记（去脚本/样式，保留可编辑富文本） ----------
+    // ---------- 导入 HTML 文件（支持多选 + 查重合并，去脚本/样式） ----------
     container.querySelector('#note-import-html').onclick = () => {
       const input = document.createElement('input');
-      input.type = 'file';
+      input.type = 'file'; input.multiple = true;
       input.accept = '.html,.htm,text/html';
       input.style.display = 'none';
       document.body.appendChild(input);
       input.onchange = async () => {
-        const f = input.files[0];
+        const files = Array.from(input.files || []);
         input.remove();
-        if (!f) return;
-        if (f.size > 8 * 1024 * 1024) return UI.toast('文件超过 8MB 限制', 'warn');
-        const text = await f.text();
-        let parsed;
-        try { parsed = MD.importHtml(text); }
-        catch (e) { return UI.toast(`HTML 解析失败：${e.message}`, 'error'); }
-        if (!U.stripHtml(parsed.html)) return UI.toast('文件内容为空或无法解析', 'warn');
-        const title = parsed.title || f.name.replace(/\.html?$/i, '') || '导入的 HTML';
-        const n = Store.insert('notes', {
-          id: U.uid('note'), title, content: parsed.html, pinned: false, folderId: this._folderId || null,
-          createdAt: U.now(), updatedAt: U.now(),
-        });
-        this.currentId = n.id;
-        this.open(n.id, editor, titleInput);
-        Ktx.renderMath(editor);
-        UI.toast(`已导入 HTML「${title.slice(0, 20)}」，脚本/样式已过滤，格式可继续编辑`, 'success');
+        if (!files.length) return;
+        UI.spinner(true, `正在读取 ${files.length} 个文件…`);
+        const candidates = [];
+        let skipped = 0;
+        try {
+          for (const f of files) {
+            if (f.size > 8 * 1024 * 1024) { skipped++; continue; }
+            const text = await f.text();
+            let parsed;
+            try { parsed = MD.importHtml(text); }
+            catch { skipped++; continue; }
+            if (!U.stripHtml(parsed.html)) { skipped++; continue; }
+            candidates.push({
+              title: parsed.title || f.name.replace(/\.html?$/i, '') || '导入的 HTML',
+              content: parsed.html, fileName: f.name, folderId: this._folderId || null,
+            });
+          }
+          const summary = ImportDedupe.importNotes(candidates);
+          if (summary.ids.length) {
+            this.currentId = summary.ids[0];
+            this.open(this.currentId, editor, titleInput);
+            Ktx.renderMath(editor);
+          }
+          UI.toast(`${ImportDedupe.noteReport(summary)}${skipped ? `，${skipped} 个文件解析失败或为空` : ''}`, 'success');
+        } catch (e) { UI.toast(`导入失败：${e.message}`, 'error'); }
+        finally { UI.spinner(false); }
       };
       input.click();
     };
 
-    // ---------- 导入 PDF 教材（pdf.js 提取文本 → AI 分块笔记化 → 可选出题） ----------
+    // ---------- 导入 PDF 教材（支持多选；pdf.js 提文本 → AI 分块笔记化 → 可选出题） ----------
     container.querySelector('#note-import-pdf').onclick = () => {
       if (!window.pdfjsLib) return UI.toast('未检测到 pdf.js（vendor/pdfjs/），无法导入 PDF', 'error');
       const input = document.createElement('input');
-      input.type = 'file'; input.accept = '.pdf,application/pdf';
+      input.type = 'file'; input.multiple = true; input.accept = '.pdf,application/pdf';
       input.onchange = () => {
-        const f = input.files[0];
-        if (!f) return;
+        const files = Array.from(input.files || []);
+        if (!files.length) return;
         let m;
         m = UI.modal({
-          title: `导入 PDF 教材 · ${f.name.slice(0, 24)}`, width: 560, raw: true,
+          title: `导入 PDF 教材 · ${files.length} 个文件`, width: 560, raw: true,
           body: `
-            <div class="field"><label class="field-label">页码范围（先小范围试效果）</label>
+            <div class="field"><label class="field-label">页码范围（对每个文件生效，先小范围试效果）</label>
               <div style="display:flex;gap:8px">
                 <input class="input" id="pdf-from" type="number" min="1" value="1">
                 <input class="input" id="pdf-to" type="number" min="1" value="20">
               </div>
               <div class="field-hint">每段交给 AI 整理为结构化学习笔记（保留定义/表格/考点标注）；扫描版 PDF 无文本层，暂不支持</div></div>
             <div class="field"><label class="field-label">每块页数</label><input class="input" id="pdf-per" type="number" min="2" max="20" value="8"></div>
-            <label class="checkbox-row"><input type="checkbox" id="pdf-genq" checked><span>整理完成后，同时用 AI 生成配套题库</span></label>`,
+            <label class="checkbox-row"><input type="checkbox" id="pdf-genq" checked><span>整理完成后，同时用 AI 生成配套题库</span></label>
+            <div class="field-hint">重复教材会与已有笔记 / 题库查重并自动合并（设置页可调整阈值）</div>`,
           actions: [
             { label: '取消' },
             { label: '🚀 开始导入', primary: true, onClick: close => {
@@ -947,7 +969,13 @@ Views.notes = {
               const per = U.clamp(+m.el.querySelector('#pdf-per').value || 8, 2, 20);
               const genq = m.el.querySelector('#pdf-genq').checked;
               close();
-              this.importPdf(f, from, to, per, genq, editor, titleInput);
+              (async () => {
+                for (let i = 0; i < files.length; i++) {
+                  UI.spinner(true, `正在处理 PDF ${i + 1}/${files.length}…`);
+                  await this.importPdf(files[i], from, to, per, genq, editor, titleInput);
+                }
+                UI.spinner(false);
+              })();
             } },
           ],
         });
@@ -1100,6 +1128,35 @@ hr{border:none;border-top:1px solid #e6e1d3;margin:18px 0}
 <body>${tocHtml}<h1>${U.esc(n.title)}</h1>${anchored.html}</body></html>`;
       U.download(`${n.title || '笔记'}.html`, html, 'text/html');
     };
+
+    // ---------- 批量导出：所有笔记合并为一个文件（无第三方 zip 依赖） ----------
+    const exportAllNotes = format => {
+      const notes = Store.coll('notes');
+      if (!notes.length) return UI.toast('还没有笔记可导出', 'warn');
+      const day = new Date().toISOString().slice(0, 10);
+      if (format === 'md') {
+        const body = notes.map(n => {
+          const md = MD.toMarkdown(n.content || '', n.title || '未命名笔记').replace(/^#\s+.*(?:\r?\n)?/, '');
+          return `\n\n---\n\n# ${n.title || '未命名笔记'}\n\n${md}`;
+        }).join('');
+        U.download(`全部笔记-${day}.md`, `<!-- 共 ${notes.length} 篇，可由「导入 MD」重新合并入库 -->${body}`, 'text/markdown');
+      } else {
+        const nav = notes.map((n, i) => `<a href="#note-${i}">${U.esc(n.title || '未命名笔记')}</a>`).join('');
+        const sections = notes.map((n, i) =>
+          `<section id="note-${i}"><h1>${U.esc(n.title || '未命名笔记')}</h1>${Sanitize.html(n.content || '')}</section>`).join('<hr>');
+        const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>全部笔记（${notes.length} 篇）</title>
+<style>body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;max-width:820px;margin:32px auto;padding:0 24px;line-height:1.7;color:#26231d}
+nav{position:fixed;right:16px;top:16px;max-height:80vh;overflow:auto;background:#fffef9;border:1px solid #e6e1d3;border-radius:8px;padding:8px 12px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+nav a{display:block;padding:3px 6px;color:#2d6a4f;text-decoration:none;white-space:nowrap}h1{scroll-margin-top:16px;border-bottom:2px solid #e6e1d3;padding-bottom:8px}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:6px 12px}pre{background:#2a2721;color:#eee;padding:12px;border-radius:8px;overflow-x:auto}img{max-width:100%}
+@media(max-width:760px){nav{position:static;max-height:none;margin-bottom:24px}}</style></head>
+<body><nav><b>目录（${notes.length}）</b>${nav}</nav>${sections}</body></html>`;
+        U.download(`全部笔记-${day}.html`, html, 'text/html');
+      }
+      UI.toast(`已导出 ${notes.length} 篇笔记（${format === 'md' ? 'Markdown' : 'HTML'}）`, 'success');
+    };
+    container.querySelector('#note-export-all-md').onclick = () => exportAllNotes('md');
+    container.querySelector('#note-export-all-html').onclick = () => exportAllNotes('html');
 
     if (this.currentId) this.open(this.currentId, editor, titleInput);
     else if (notes.length === 0) {
@@ -1407,21 +1464,26 @@ hr{border:none;border-top:1px solid #e6e1d3;margin:18px 0}
         mdAll += `\n\n${r.md}\n`;
       }
       const title = file.name.replace(/\.pdf$/i, '').slice(0, 40);
-      const n = Store.insert('notes', { id: U.uid('note'), title, content: Sanitize.html(MD.toHtml(mdAll)), folderId: this._folderId || null, createdAt: U.now(), updatedAt: U.now(), source: 'pdf' });
-      this.currentId = n.id;
-      this.open(n.id, editor, titleInput);
-      Ktx.renderMath(editor);
+      const summary = ImportDedupe.importNotes([{
+        title, content: Sanitize.html(MD.toHtml(mdAll)), source: 'pdf',
+        fileName: file.name, folderId: this._folderId || null,
+      }]);
+      if (summary.ids.length) {
+        this.currentId = summary.ids[0];
+        this.open(this.currentId, editor, titleInput);
+        Ktx.renderMath(editor);
+      }
       UI.spinner(false);
-      UI.toast(`PDF 已整理为笔记（${pages.length} 页 → ${chunks.length} 块）`, 'success');
+      UI.toast(`PDF 已整理（${pages.length} 页 → ${chunks.length} 块）：${ImportDedupe.noteReport(summary)}`, 'success');
       if (genq) {
         UI.spinner(true, 'AI 从教材生成题库…');
         try {
           const r = await AI.bankParse(mdAll, { mode: 'generate', maxChars: 60000 });
-          const bank = Store.insert('banks', {
-            id: U.uid('bank'), name: `${title}（AI 出题）`, createdAt: U.now(), updatedAt: U.now(),
-            questions: (r.data.questions || []).map(q => ({ ...q, id: U.uid('q') })),
-          });
-          UI.toast(`已生成题库「${bank.name}」（${bank.questions.length} 题），去「刷题」页查看`, 'success');
+          const bs = ImportDedupe.importBanks([{
+            name: `${title}（AI 出题）`, questions: r.data.questions || [],
+            fileName: file.name, sourceText: mdAll, folderId: this._folderId || null,
+          }], { rebuildContent: b => Views.quiz?.bankContentHtml?.(b) });
+          UI.toast(`已生成题库：${ImportDedupe.bankReport(bs)}`, 'success');
         } catch (e) { UI.toast(`出题失败：${e.message}`, 'warn'); }
       }
     } catch (e) {

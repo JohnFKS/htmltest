@@ -77,6 +77,12 @@ DEFAULT_CONFIG = {
         "autoSaveSec": 60,   # 编辑后每 60 秒生成一次自动版本；0 表示只手动保存版本
         "maxVersions": 20,   # 每篇笔记保留的最新版本数（永久保存版本不计入）
     },
+    "import": {
+        "dedupe": True,        # 导入时查重（归一化签名精确匹配）
+        "autoMerge": True,     # 相似度达阈值时自动合并到已有笔记/题库
+        "withinBatch": True,   # 同批次文件之间也去重
+        "threshold": 0.82,     # 自动合并的混合相似度阈值
+    },
     "prompts": {},  # 提示词覆写（键同前端 prompts.js），空则用前端默认
 }
 
@@ -385,6 +391,7 @@ class Handler(SimpleHTTPRequestHandler):
             cfg.setdefault("ai", DEFAULT_CONFIG["ai"])
             cfg.setdefault("similarity", DEFAULT_CONFIG["similarity"])
             cfg.setdefault("notes", DEFAULT_CONFIG["notes"])
+            cfg.setdefault("import", DEFAULT_CONFIG["import"])
             cfg.setdefault("prompts", {})
             with _io_lock:
                 save_json(CONFIG_PATH, cfg)

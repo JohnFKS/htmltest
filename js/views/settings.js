@@ -5,6 +5,7 @@ Views.settings = {
   render(container) {
     const cfg = Store.config;
     const ai = cfg.ai, sim = cfg.similarity;
+    const imp = cfg.import || ImportDedupe.DEFAULTS;
     container.innerHTML = `
       <h1 class="page-title">设置</h1>
       <div class="page-sub">配置大模型 API、调参提示词与相似度算法、管理数据</div>
@@ -74,6 +75,19 @@ Views.settings = {
           <div class="slider-row"><input type="range" id="sim-demo" min="0.3" max="0.95" step="0.01" value="${sim.demoThreshold}"><b id="sim-demo-v">${sim.demoThreshold}</b></div>
           <button class="btn btn-primary" id="sim-save" style="margin-top:8px">保存参数</button>
           <div class="field-hint">调参建议：误归并（不同题型被合并）→ 降低阈值/提高 LLM 置信阈值；漏归并（同题型没归进）→ 提高阈值/增大 wK</div>
+        </div>
+
+        <!-- 导入查重 -->
+        <div class="card">
+          <div class="card-title">📥 导入查重与自动合并</div>
+          <div class="field-hint">对笔记（MD / HTML / PDF）与题库（MD）导入生效：先按归一化签名精确去重，再按相似度阈值自动合并；合并保留原 ID 与来源记录，不删除已有内容。</div>
+          <label class="checkbox-row"><input type="checkbox" id="imp-dedupe" ${imp.dedupe !== false ? 'checked' : ''}><span>启用导入查重</span></label>
+          <label class="checkbox-row"><input type="checkbox" id="imp-auto" ${imp.autoMerge !== false ? 'checked' : ''}><span>命中相似度后自动合并（关闭则仅精确去重）</span></label>
+          <label class="checkbox-row"><input type="checkbox" id="imp-within" ${imp.withinBatch !== false ? 'checked' : ''}><span>同批次文件之间也去重 / 合并</span></label>
+          <div class="slider-row"><span>自动合并相似度阈值（${imp.threshold}）</span></div>
+          <div class="slider-row"><input type="range" id="imp-threshold" min="0.5" max="0.99" step="0.01" value="${imp.threshold}"><b id="imp-threshold-v">${imp.threshold}</b></div>
+          <button class="btn btn-primary" id="imp-save" style="margin-top:8px">保存导入设置</button>
+          <div class="field-hint">阈值偏高更保守（只合并几乎相同的），偏低更容易把不同内容并到一起。不确定时可先关闭自动合并，仅保留精确查重。</div>
         </div>
 
         <!-- 提示词 -->
@@ -151,6 +165,19 @@ Views.settings = {
         container.querySelector(`#${id}-v`).textContent = e.target.value;
       };
     });
+    container.querySelector('#imp-threshold').oninput = e => {
+      container.querySelector('#imp-threshold-v').textContent = e.target.value;
+    };
+    container.querySelector('#imp-save').onclick = async () => {
+      Store.config.import = {
+        dedupe: container.querySelector('#imp-dedupe').checked,
+        autoMerge: container.querySelector('#imp-auto').checked,
+        withinBatch: container.querySelector('#imp-within').checked,
+        threshold: +container.querySelector('#imp-threshold').value,
+      };
+      await Store.saveConfig();
+      UI.toast('导入查重设置已保存', 'success');
+    };
     container.querySelector('#sim-save').onclick = async () => {
       Store.config.similarity = {
         wJaccard: +container.querySelector('#sim-wj').value,

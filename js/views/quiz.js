@@ -383,9 +383,10 @@ Views.quiz = {
       <div class="card">
         <div class="card-title">导入题库（Markdown）</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-          <button class="btn btn-primary btn-sm" id="imp-file">选择 .md / .txt 文件</button>
+          <button class="btn btn-primary btn-sm" id="imp-file">选择 .md / .txt 文件（可多选）</button>
           <button class="btn btn-sm" id="imp-sample">载入示例题库</button>
           <button class="btn btn-sm" id="imp-doc">格式规范</button>
+          <button class="btn btn-sm" id="imp-export-all">导出全部题库（MD）</button>
         </div>
         <textarea class="textarea" id="imp-text" rows="8" placeholder="也可直接把题库文本粘贴到这里…&#10;支持：# 题库名 / ## 章节 / 1. 题干 / A. 选项 / 答案： / 解析： / 【知识点】"></textarea>
         <div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">
@@ -400,81 +401,119 @@ Views.quiz = {
       <div id="imp-preview"></div>`;
 
     const sourceMeta = { fileName: '', sourceText: '' };
+    let sourceFiles = [];
     panel.querySelector('#imp-file').onclick = () => {
       const input = document.createElement('input');
-      input.type = 'file'; input.accept = '.md,.txt,.markdown';
+      input.type = 'file'; input.multiple = true; input.accept = '.md,.txt,.markdown';
       input.onchange = async () => {
-        const f = input.files[0];
-        if (!f) return;
-        const text = await f.text();
-        sourceMeta.fileName = f.name;
-        sourceMeta.sourceText = text;
-        panel.querySelector('#imp-text').value = text;
-        UI.toast('已读入文件，点击「解析预览」');
+        const files = Array.from(input.files || []);
+        if (!files.length) return;
+        sourceFiles = [];
+        for (const f of files) {
+          if (f.size > 5 * 1024 * 1024) { UI.toast(`「${f.name}」超过 5MB，已跳过`, 'warn'); continue; }
+          sourceFiles.push({ fileName: f.name, text: await f.text() });
+        }
+        sourceMeta.fileName = sourceFiles.map(x => x.fileName).join('、');
+        sourceMeta.sourceText = sourceFiles.map(x => x.text).join('\n\n---\n\n');
+        panel.querySelector('#imp-text').value = sourceFiles.map(x =>
+          `# ${x.fileName.replace(/\.(md|markdown|txt)$/i, '')}\n\n${x.text}`).join('\n\n---\n\n');
+        UI.toast(`已读入 ${sourceFiles.length} 个文件，点击「解析预览」`);
       };
       input.click();
     };
     panel.querySelector('#imp-sample').onclick = async () => {
       const resp = await fetch('/sample/示例题库.md');
       const text = await resp.text();
+      sourceFiles = [{ fileName: '示例题库.md', text }];
       sourceMeta.fileName = '示例题库.md';
       sourceMeta.sourceText = text;
       panel.querySelector('#imp-text').value = text;
       UI.toast('示例题库已载入，点击「解析预览」');
     };
     panel.querySelector('#imp-doc').onclick = () => { location.hash = 'help'; };
+    panel.querySelector('#imp-export-all').onclick = () => {
+      const banks = Store.coll('banks');
+      if (!banks.length) return UI.toast('还没有题库可导出', 'warn');
+      const md = banks.map(b => this.bankToMarkdown(b)).join('\n\n---\n\n');
+      U.download(`全部题库-${new Date().toISOString().slice(0, 10)}.md`, md, 'text/markdown');
+      UI.toast(`已导出 ${banks.length} 个题库（合并为一个 .md）`, 'success');
+    };
 
+    const parseOne = async (text, useAI, genMode) => {
+      const result = await (useAI
+        ? AI.bankParse(text, genMode ? { mode: 'generate', maxChars: 150000 } : {})
+        : Promise.resolve({ data: LocalBankParser.parse(text), demo: true }));
+      return result;
+    };
     const doParse = async (useAI) => {
-      const text = panel.querySelector('#imp-text').value;
-      if (!text.trim()) return UI.toast('请先粘贴题库文本或载入示例', 'warn');
-      sourceMeta.sourceText = text;
       const genMode = useAI && panel.querySelector('#imp-genmode')?.checked;
-      let result;
-      try {
-        result = await (useAI
-          ? AI.bankParse(text, genMode ? { mode: 'generate', maxChars: 150000 } : {})
-          : Promise.resolve({ data: LocalBankParser.parse(text), demo: true }));
-      } catch (e) {
-        // LLM 解析失败回退本地解析
-        if (useAI) {
-          UI.toast(`LLM 解析失败（${e.message}），已回退本地规则解析`, 'warn');
-          result = { data: LocalBankParser.parse(text), demo: true };
-        } else return UI.toast(e.message, 'error');
+      const files = sourceFiles.length > 1 ? sourceFiles
+        : [{ fileName: sourceMeta.fileName || '', text: panel.querySelector('#imp-text').value }];
+      const items = [];
+      let demo = true;
+      for (const sf of files) {
+        if (!sf.text?.trim()) continue;
+        let result;
+        try { result = await parseOne(sf.text, useAI, genMode); }
+        catch (e) {
+          if (useAI) UI.toast(`「${sf.fileName || '粘贴文本'}」LLM 解析失败，已回退本地规则：${e.message}`, 'warn');
+          else return UI.toast(e.message, 'error');
+          result = { data: LocalBankParser.parse(sf.text), demo: true };
+        }
+        if (!result.data?.questions?.length) continue;
+        items.push({
+          bankName: result.data.bankName || sf.fileName.replace(/\.(md|markdown|txt)$/i, '') || '导入题库',
+          questions: result.data.questions, fileName: sf.fileName, sourceText: sf.text,
+        });
+        demo = demo && !!result.demo;
       }
-      this.showImportPreview(panel.querySelector('#imp-preview'), result.data, result.demo, sourceMeta);
+      if (!items.length) return UI.toast('未能解析出题目：请检查题号/选项/答案格式（点「格式规范」查看）', 'warn');
+      this.showImportPreview(panel.querySelector('#imp-preview'), items, demo, { files: items.map(x => x.fileName), multi: items.length > 1 });
     };
     panel.querySelector('#imp-parse').onclick = () => doParse(false);
     panel.querySelector('#imp-ai').onclick = () => UI.busy(panel.querySelector('#imp-ai'), () => doParse(true), 'LLM 解析中');
   },
 
   showImportPreview(previewEl, data, demo, meta = {}) {
-    if (!data.questions?.length) {
+    const items = (Array.isArray(data) ? data : [{
+      bankName: data.bankName || '导入题库', questions: data.questions || [],
+      fileName: meta.fileName || '', sourceText: meta.sourceText || '',
+    }]).map(it => ({ ...it, questions: it.questions.map(q => ({ ...q, id: q.id || U.uid('q') })) }));
+    const total = items.reduce((n, it) => n + it.questions.length, 0);
+    if (!total) {
       previewEl.innerHTML = UI.emptyState('未能解析出题目：请检查题号/选项/答案的书写格式（点「格式规范」查看）');
       return;
     }
-    const bankName = data.bankName || '导入题库';
+    const questions = items.flatMap(it => it.questions.map(q => ({ ...q, __bank: it.bankName })));
+    const bankName = items[0].bankName || '导入题库';
     previewEl.innerHTML = `
       <div class="card">
         <div class="card-title">
-          解析预览：<span style="color:var(--primary)">${U.esc(bankName)}</span>
-          <span class="chip">${data.questions.length} 题</span>
+          解析预览：${items.length > 1 ? `${items.length} 个题库 / ` : ''}<span style="color:var(--primary)">${U.esc(bankName)}</span>
+          <span class="chip">${total} 题</span>
           ${demo ? '<span class="chip">本地/演示解析</span>' : '<span class="chip chip-good">LLM 解析</span>'}
         </div>
-        <div class="muted" style="margin-bottom:8px">若某题被错误拆分，点「并入上一题」合并；确认无误后保存入库。</div>
+        <div class="muted" style="margin-bottom:8px">若某题被错误拆分，点「并入上一题」合并；默认保存方式会按标题与题目内容查重，命中后自动合并到已有题库（不删除原记录）。</div>
         <div class="import-preview" id="imp-list"></div>
-        <div style="display:flex;gap:8px;margin-top:12px;align-items:center">
-          <input class="input" id="imp-bankname" style="max-width:280px" value="${U.esc(bankName)}" placeholder="题库名称">
+        <div style="display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap">
+          <input class="input" id="imp-bankname" style="max-width:230px" value="${U.esc(bankName)}" placeholder="题库名称">
+          <select class="select" id="imp-mode" style="max-width:220px" title="保存方式">
+            <option value="auto">查重后自动合并（推荐）</option>
+            <option value="new">全部合并为新题库</option>
+            <option value="merge">并入指定题库</option>
+          </select>
+          <select class="select" id="imp-target" style="display:none;max-width:240px">${Store.coll('banks').map(b =>
+            `<option value="${b.id}">${U.esc(b.name)}（${b.questions.length} 题）</option>`).join('')}</select>
           <button class="btn btn-primary" id="imp-save">保存入库</button>
         </div>
       </div>`;
 
-    const questions = data.questions.map(q => ({ ...q, id: U.uid('q') }));
     const renderPreview = () => {
       const listEl = previewEl.querySelector('#imp-list');
       listEl.innerHTML = questions.map((q, i) => `
         <div class="pv-question">
           <div class="pv-head">
-            <b>第 ${q.number || i + 1} 题 ${q.chapter ? `<span class="chip">${U.esc(q.chapter)}</span>` : ''} ${q.knowledge ? `<span class="chip chip-tag">${U.esc(q.knowledge)}</span>` : ''}</b>
+            <b>第 ${q.number || i + 1} 题 ${items.length > 1 ? `<span class="chip">${U.esc(q.__bank || '')}</span>` : ''} ${q.chapter ? `<span class="chip">${U.esc(q.chapter)}</span>` : ''} ${q.knowledge ? `<span class="chip chip-tag">${U.esc(q.knowledge)}</span>` : ''}</b>
             <span style="display:flex;gap:6px">
               ${i > 0 ? `<button class="btn btn-ghost btn-sm" data-merge="${i}">⇡ 并入上一题</button>` : ''}
               <button class="btn btn-ghost btn-sm" data-del="${i}" style="color:var(--danger)">删除</button>
@@ -503,22 +542,47 @@ Views.quiz = {
       });
     };
     renderPreview();
+    previewEl.querySelector('#imp-mode').onchange = e => {
+      previewEl.querySelector('#imp-target').style.display = e.target.value === 'merge' ? '' : 'none';
+    };
 
     previewEl.querySelector('#imp-save').onclick = () => {
+      const mode = previewEl.querySelector('#imp-mode').value;
       const name = previewEl.querySelector('#imp-bankname').value.trim() || bankName;
       if (!questions.length) return UI.toast('没有可保存的题目', 'warn');
-      const bank = Store.insert('banks', {
-        id: U.uid('bank'), name, createdAt: U.now(), updatedAt: U.now(),
-        fileName: meta.fileName || '', sourceText: meta.sourceText || '',
-        content: this.bankContentHtml({ name, questions }),
-        questions: questions.map(q => ({
-          id: q.id || U.uid('q'), number: q.number || '', chapter: q.chapter || '',
-          stem: q.stem || '', options: q.options || [], answer: q.answer || '',
-          analysis: q.analysis || '', knowledge: q.knowledge || '', type: q.type || inferQuestionType(q),
-        })),
+      const clean = q => ({
+        id: q.id || U.uid('q'), number: q.number || '', chapter: q.chapter || '',
+        stem: q.stem || '', options: q.options || [], answer: q.answer || '',
+        analysis: q.analysis || '', knowledge: q.knowledge || '', type: q.type || inferQuestionType(q),
       });
-      this.state.bankId = bank.id;
-      UI.toast(`题库「${name}」已入库（${bank.questions.length} 题）`, 'success');
+      const all = questions.map(clean);
+      let firstId;
+      if (mode === 'merge') {
+        const target = Store.find('banks', previewEl.querySelector('#imp-target').value);
+        if (!target) return UI.toast('请选择要并入的题库', 'warn');
+        const r = ImportDedupe.mergeQuestions(target, { questions: all }, ImportDedupe.options());
+        Store.update('banks', target.id, { questions: target.questions, content: this.bankContentHtml(target) });
+        firstId = target.id;
+        UI.toast(`已并入「${target.name}」：新增 ${r.added} 题，补齐 ${r.enriched} 题`, 'success');
+      } else if (mode === 'new') {
+        const bank = Store.insert('banks', {
+          id: U.uid('bank'), name, createdAt: U.now(), updatedAt: U.now(),
+          fileName: meta.fileName || meta.files?.join('、') || '',
+          sourceText: items.map(x => x.sourceText || '').join('\n\n---\n\n'),
+          content: this.bankContentHtml({ name, questions: all }), questions: all,
+        });
+        firstId = bank.id;
+        UI.toast(`新题库「${name}」已入库（${all.length} 题）`, 'success');
+      } else {
+        const kept = new Set(questions.map(q => q.id));
+        const bs = ImportDedupe.importBanks(items.map(it => ({
+          ...it, name: it.bankName,
+          questions: it.questions.filter(q => kept.has(q.id)).map(clean),
+        })), { rebuildContent: b => this.bankContentHtml(b) });
+        firstId = bs.ids[0];
+        UI.toast(ImportDedupe.bankReport(bs), 'success');
+      }
+      this.state.bankId = firstId || null;
       this.state.tab = 'practice';
       App.route('quiz');
     };

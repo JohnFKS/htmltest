@@ -712,3 +712,71 @@ test('网页截图：灰罩框选、选区涂鸦与工具栏（源码契约）',
   assert.equal(globalThis.ScreenCapture.hasPending(), false);
   assert.equal(globalThis.ScreenCapture.takePending(), null);
 });
+
+test('导入查重：笔记精确去重后合并，题库按题目合并且不删旧记录', () => {
+  const prev = { U: globalThis.U, Store: globalThis.Store };
+  let seq = 0;
+  globalThis.U = {
+    esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+    stripHtml: s => String(s ?? '').replace(/<[^>]*>/g, ''),
+    now: () => '2026-01-01T00:00:00Z', uid: p => `${p}-${++seq}`,
+  };
+  const db = { notes: [], banks: [] };
+  globalThis.Store = {
+    config: { import: { dedupe: true, autoMerge: true, withinBatch: true, threshold: 0.82 }, similarity: {} },
+    coll(n) { return db[n] ||= []; },
+    insert(n, o) { this.coll(n).push(o); return o; },
+    update(n, id, patch) { const it = this.coll(n).find(x => x.id === id); if (it) Object.assign(it, patch); return it; },
+    saveNow() {},
+  };
+  load('js/ai/similarity.js');
+  load('js/core/import-dedupe.js');
+  const D = globalThis.ImportDedupe;
+  try {
+    const note = { title: '数列专题', content: '<p>等差数列通项公式与求和</p>', fileName: 'a.md' };
+    const first = D.importNotes([note]);
+    assert.equal(first.created, 1);
+    const again = D.importNotes([{ ...note, fileName: 'a-copy.md' }]);
+    assert.equal(again.created, 0);
+    assert.equal(again.merged, 1, '重复笔记应合并而不是新建');
+    assert.equal(db.notes.length, 1);
+    assert.equal(db.notes[0].sources.length, 2, '合并应保留来源记录');
+
+    const bank = { name: '函数练习', questions: [
+      { id: 'q1', stem: '求函数 f(x)=x^2 的极值', answer: 'x=0' },
+      { id: 'q2', stem: '判断单调性', answer: '递增' },
+    ] };
+    const b1 = D.importBanks([bank]);
+    assert.equal(b1.created, 1);
+    assert.equal(b1.questions, 2);
+    const b2 = D.importBanks([{ ...bank, questions: [...bank.questions, { id: 'q3', stem: '求定义域', answer: 'R' }] }]);
+    assert.equal(b2.merged, 1);
+    assert.equal(b2.questions, 1, '仅新增题目应计入新增');
+    assert.equal(db.banks.length, 1);
+    assert.equal(db.banks[0].questions.length, 3, '已有题目不得被重复插入');
+    assert.equal(db.banks[0].questions[0].id, 'q1', '合并应保留原题目 ID');
+
+    const off = D.importNotes([{ title: '导数专题', content: '<p>导数与切线</p>' }], { dedupe: false });
+    assert.equal(off.created, 1, '关闭查重后应直接新建');
+  } finally {
+    Object.assign(globalThis, prev);
+  }
+});
+
+test('导入导出：多文件入口、批量导出与设置项（源码契约）', () => {
+  const notes = readFileSync(path.join(ROOT, 'js/views/notes.js'), 'utf8');
+  assert.ok(notes.includes('input.multiple = true'), '笔记导入应支持多选');
+  assert.ok(notes.includes('ImportDedupe.importNotes') && notes.includes('ImportDedupe.importBanks'), '笔记/PDF 导入应走查重合并');
+  assert.ok(notes.includes('id="note-export-all-md"') && notes.includes('id="note-export-all-html"'), '应支持批量导出笔记');
+  const quiz = readFileSync(path.join(ROOT, 'js/views/quiz.js'), 'utf8');
+  assert.ok(quiz.includes('input.multiple = true'), '题库导入应支持多选');
+  assert.ok(quiz.includes('id="imp-mode"') && quiz.includes('ImportDedupe.importBanks'), '题库应有保存方式并接入查重');
+  assert.ok(quiz.includes('id="imp-export-all"'), '应支持批量导出题库');
+  const settings = readFileSync(path.join(ROOT, 'js/views/settings.js'), 'utf8');
+  for (const id of ['imp-dedupe', 'imp-auto', 'imp-within', 'imp-threshold', 'imp-save']) {
+    assert.ok(settings.includes(id), `设置页缺少 ${id}`);
+  }
+  const server = readFileSync(path.join(ROOT, 'server.py'), 'utf8');
+  assert.ok(server.includes('"import": {') && server.includes('cfg.setdefault("import"'), '服务端应有导入配置默认值');
+  assert.ok(readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes('/js/core/import-dedupe.js'), '页面应加载查重模块');
+});
