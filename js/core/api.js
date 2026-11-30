@@ -68,6 +68,9 @@ window.Api = {
     return this._post('/api/ai/chat', payload, { timeoutMs: Math.min(budget, 900000), ...opts });
   },
 
+  // OpenRouter 可用模型列表（GET /api/v1/models 经本地代理）
+  aiModels() { return this._get('/api/ai/models'); },
+
   // OpenRouter 额度/免费模型每日剩余次数（GET /api/v1/key 经本地代理）
   aiQuota() { return this._get('/api/ai/quota'); },
 

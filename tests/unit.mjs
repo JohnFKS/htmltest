@@ -987,6 +987,19 @@ try:
     assert q['freeDaily'] == {'used':12,'limit':50,'remaining':38} and q['creditsRemaining'] == 9.5
 finally:
     A.urllib.request.urlopen = orig_open
+class _RespM:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return b'{"data":[{"id":"google/gemma-4-31b-it:free","name":"Gemma","context_length":262144,"pricing":{"prompt":"0","completion":"0"},"architecture":{"input_modalities":["text"]},"supported_parameters":["tools"]},{"id":"openai/gpt-4o","name":"GPT-4o","context_length":128000,"pricing":{"prompt":"0.000005","completion":"0.000015"},"architecture":{"input_modalities":["text","image"]},"supported_parameters":[]}],"total_count":2,"links":{"next":null}}'
+orig_models = A.urllib.request.urlopen
+A.urllib.request.urlopen = lambda *a, **k: _RespM()
+try:
+    r = A.openrouter_models({'ai': dict(orr)})
+    assert r['total'] == 2 and len(r['models']) == 2
+    assert r['models'][0]['free'] and r['models'][0]['tools'] and not r['models'][0]['vision']
+    assert r['models'][1]['vision'] and not r['models'][1]['free']
+finally:
+    A.urllib.request.urlopen = orig_models
 import base64, socket
 img = 'data:image/png;base64,' + base64.b64encode(b'png').decode()
 img_msgs = [{'role':'user','content':[{'type':'text','text':'看图'},{'type':'image_url','image_url':{'url':img}}]}]
@@ -1067,4 +1080,21 @@ test('OpenRouter 429：区分平台额度/每分钟限流与上游 provider 限�
   assert.ok(chat.includes('今日额度已用完：重试无效') && chat.includes('上游服务商限流或繁忙'), '对话错误提示应区分额度耗尽与上游限流');
   const readme = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.ok(readme.includes('20 次/分钟') && readme.includes('1000 次'), 'README 应写明免费模型限流规则');
+});
+
+test('OpenRouter 模型列表：服务端归一化 + 设置页搜索筛选与一键填入', () => {
+  const providers = readFileSync(path.join(ROOT, 'ai_providers.py'), 'utf8');
+  for (const s of ['def openrouter_models', 'output_modalities', 'supported_parameters', 'most-popular',
+                   '"free":', '"vision":', '"tools":']) {
+    assert.ok(providers.includes(s), `代理层缺少 ${s}`);
+  }
+  const server = readFileSync(path.join(ROOT, 'server.py'), 'utf8');
+  assert.ok(server.includes('/api/ai/models') && server.includes('openrouter_models'), '服务端应有模型列表路由');
+  const api = readFileSync(path.join(ROOT, 'js/core/api.js'), 'utf8');
+  assert.ok(api.includes("aiModels() { return this._get('/api/ai/models'); }"), '前端应封装模型列表请求');
+  const settings = readFileSync(path.join(ROOT, 'js/views/settings.js'), 'utf8');
+  for (const s of ['model-picker', 'model-q', 'model-free', 'model-tools', 'model-vision',
+                   'model-fetch', 'Api.aiModels()', '设为对话', '设为视觉']) {
+    assert.ok(settings.includes(s), `设置页缺少 ${s}`);
+  }
 });

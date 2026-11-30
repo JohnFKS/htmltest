@@ -612,6 +612,70 @@ def proxy_ai(payload, cfg, kind):
     return normalize_chat_response(raw, _provider(ai)) if kind == "chat" else normalize_embed_response(raw, _provider(ai))
 
 
+def openrouter_models(cfg):
+    """拉取 OpenRouter 可用模型列表并归一化，供设置页搜索/筛选/一键填入。"""
+    ai = dict(cfg.get("ai") or {})
+    if not is_openrouter(ai.get("baseUrl")):
+        raise AIProxyError("仅 OpenRouter 接口支持获取模型列表", "unsupported", 400)
+    key = str(ai.get("apiKey") or "").strip().strip('"').strip("'").strip()
+    headers = {"Accept": "application/json"}
+    if key:
+        ai["apiKey"] = key
+        ai["baseUrl"] = "https://openrouter.ai/api/v1"
+        headers = build_headers(ai)  # 确保 Bearer，列表接口本身公开但带 Key 可返回个性化信息
+    query = urllib.parse.urlencode({
+        "output_modalities": "text",          # 聊天/视觉模型都输出文本；排除 embedding/音频/图像生成
+        "endpoints": "/api/v1/chat/completions",
+        "sort": "most-popular",
+        "limit": 1000,
+    })
+    try:
+        req = urllib.request.Request(
+            "https://openrouter.ai/api/v1/models?" + query, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            obj = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="replace")
+        _, em = upstream_error(raw, key)
+        raise AIProxyError(f"获取模型列表失败：上游 API 错误 {e.code}：{em or sanitize(raw, key)}",
+                           "models_error", e.code, e.code == 429)
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ValueError) as e:
+        raise AIProxyError(f"获取模型列表失败：{sanitize(e, key)}", "network", 502, True)
+    data = obj.get("data") if isinstance(obj, dict) else None
+    if not isinstance(data, list):
+        raise AIProxyError("模型列表响应结构异常", "bad_response", 502)
+
+    def price(value):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return 0.0
+
+    models = []
+    for m in data:
+        if not isinstance(m, dict):
+            continue
+        mid = str(m.get("id") or "").strip()
+        if not mid:
+            continue
+        arch = m.get("architecture") or {}
+        pricing = m.get("pricing") or {}
+        supported = m.get("supported_parameters") or []
+        p, c = price(pricing.get("prompt")), price(pricing.get("completion"))
+        models.append({
+            "id": mid,
+            "name": str(m.get("name") or mid)[:120],
+            "desc": str(m.get("description") or "")[:240],
+            "context": int(m.get("context_length") or 0),
+            "prompt": p,
+            "completion": c,
+            "free": mid.endswith(":free") or (p == 0 and c == 0),
+            "vision": "image" in (arch.get("input_modalities") or []),
+            "tools": "tools" in supported,
+        })
+    return {"models": models, "total": len(models)}
+
+
 def openrouter_quota(cfg):
     """查询 OpenRouter Key 的额度与免费模型每日剩余次数（GET /api/v1/key）。"""
     ai = dict(cfg.get("ai") or {})

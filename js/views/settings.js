@@ -43,6 +43,20 @@ Views.settings = {
               <input class="input" id="ai-vision" value="${U.esc(ai.visionModel)}" placeholder="qwen-vl-max / gpt-4o（留空则图片不可批改）">
             </div>
           </div>
+          <details class="ai-advanced" id="model-picker" style="margin:10px 0">
+            <summary style="cursor:pointer;color:var(--ink-2);font-size:13px">📋 获取可用模型列表（OpenRouter · 点一下填入上方）</summary>
+            <div style="margin-top:10px">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input class="input" id="model-q" placeholder="搜索模型名或 ID：gemma / claude / :free" style="flex:1;min-width:180px">
+                <button class="btn btn-sm" id="model-fetch">刷新列表</button>
+              </div>
+              <label class="checkbox-row"><input type="checkbox" id="model-free"><span>仅免费模型（:free）</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="model-tools" checked><span>仅支持工具调用（Agent 编辑模式需要）</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="model-vision"><span>仅支持图片输入</span></label>
+              <div class="field-hint" id="model-list-info">展开后自动拉取；免费模型受 20 次/分钟与每日额度限制，支持工具调用的免费模型更适合 Agent。</div>
+              <div id="model-list"></div>
+            </div>
+          </details>
           <div class="form-row">
             <div class="field">
               <label class="field-label">向量模型（相似度精排，可选）</label>
@@ -262,6 +276,71 @@ Views.settings = {
       chip.className = `chip ${Store.aiLive() ? 'chip-good' : ''}`;
       chip.textContent = Store.aiLive() ? '已配置' : '未配置（演示模式）';
     };
+
+    // ---------- OpenRouter 可用模型列表 ----------
+    let modelCache = [];
+    const modelRow = m => {
+      const price = m.free ? '免费' : `$${m.prompt}/M 入 · $${m.completion}/M 出`;
+      const badges = [m.free ? '<span class="chip chip-good">免费</span>' : '',
+        m.tools ? '<span class="chip">工具</span>' : '', m.vision ? '<span class="chip">看图</span>' : ''].filter(Boolean).join(' ');
+      return `<div class="agent-profile-row" data-model="${U.esc(m.id)}">
+        <div class="agent-profile-info">
+          <b>${U.esc(m.name)}</b> ${badges}
+          <span>${U.esc(m.id)} · ${U.esc(String(m.context || 0))} 上下文 · ${U.esc(price)}</span>
+          ${m.desc ? `<div class="agent-profile-note">${U.esc(m.desc)}</div>` : ''}
+        </div>
+        <div class="agent-profile-ops">
+          <button class="btn btn-ghost btn-sm" data-act="chat">设为对话</button>
+          <button class="btn btn-ghost btn-sm" data-act="vision">设为视觉</button>
+        </div>
+      </div>`;
+    };
+    const renderModels = () => {
+      const q = (container.querySelector('#model-q').value || '').trim().toLowerCase();
+      const freeOnly = container.querySelector('#model-free').checked;
+      const toolsOnly = container.querySelector('#model-tools').checked;
+      const visionOnly = container.querySelector('#model-vision').checked;
+      const hits = modelCache.filter(m =>
+        (!freeOnly || m.free) && (!toolsOnly || m.tools) && (!visionOnly || m.vision) &&
+        (!q || (m.id + ' ' + m.name).toLowerCase().includes(q)));
+      container.querySelector('#model-list-info').textContent =
+        `匹配 ${hits.length} / ${modelCache.length} 个模型（OpenRouter 实时列表；填入后点「保存配置」生效）`;
+      const box = container.querySelector('#model-list');
+      box.innerHTML = hits.slice(0, 200).map(modelRow).join('') || UI.emptyState('没有符合条件的模型，试试取消筛选或清空搜索');
+      box.querySelectorAll('[data-model]').forEach(row => {
+        row.querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => {
+          const isChat = btn.dataset.act === 'chat';
+          container.querySelector(isChat ? '#ai-chat' : '#ai-vision').value = row.dataset.model;
+          UI.toast(`${isChat ? '对话' : '视觉'}模型已填入 ${row.dataset.model}（记得点保存配置）`, 'success');
+        });
+      });
+    };
+    const fetchModels = async () => {
+      const info = container.querySelector('#model-list-info');
+      Store.config.ai = collectAI();
+      await Store.saveConfig();
+      if (!isOpenRouter(Store.config.ai.baseUrl)) {
+        info.textContent = '模型列表仅支持 OpenRouter：请先把接口地址设为 https://openrouter.ai/api/v1';
+        return;
+      }
+      info.textContent = '正在从 OpenRouter 获取模型列表…';
+      try {
+        const r = await Api.aiModels();
+        modelCache = Array.isArray(r.models) ? r.models : [];
+        renderModels();
+        UI.toast(`已获取 ${modelCache.length} 个模型`, 'success');
+      } catch (e) {
+        info.textContent = `获取失败：${e.message}`;
+      }
+    };
+    ['model-q', 'model-free', 'model-tools', 'model-vision'].forEach(id => {
+      const el = container.querySelector('#' + id);
+      el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', renderModels);
+    });
+    container.querySelector('#model-fetch').onclick = fetchModels;
+    container.querySelector('#model-picker').addEventListener('toggle', e => {
+      if (e.target.open && !modelCache.length) fetchModels();
+    });
 
     // ---------- Agent 历史配置 ----------
     const renderProfiles = () => {
