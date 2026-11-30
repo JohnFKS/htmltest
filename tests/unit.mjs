@@ -687,3 +687,28 @@ test('题库：空文件夹不再导致读取空题库崩溃（源码契约）',
   assert.match(src, /if \(!bank\) \{[\s\S]{0,400}该文件夹暂无题库/);
   assert.match(src, /if \(bank\) \{[\s\S]{0,3000}this\.renderQuestion\(/);
 });
+
+test('网页截图：灰罩框选、选区涂鸦与工具栏（源码契约）', () => {
+  const src = readFileSync(path.join(ROOT, 'js/core/screen-capture.js'), 'utf8');
+  for (const s of ['sc-mask-top', 'sc-selection', 'sc-doodle', 'sc-toolbar', 'sc-text-input', 'data-act="ok"', 'data-act="cancel"', 'data-act="reselect"', 'ignoreElements', 'html2canvas']) {
+    assert.ok(src.includes(s), `截图模块缺少 ${s}`);
+  }
+  assert.match(src, /phase: 'select'/, '应先进入框选阶段');
+  assert.match(src, /st\.phase = 'draw'/, '框选后应进入涂鸦阶段');
+  assert.match(src, /rect\.left \+ window\.scrollX/, '裁剪应按文档坐标换算');
+  assert.match(src, /layers\.forEach\(L => drawLayer\(dctx, L\)\)/, '涂鸦应合成到截图');
+  const icons = readFileSync(path.join(ROOT, 'js/core/icons.js'), 'utf8');
+  assert.ok(icons.includes('camera:') && icons.includes('check:'), '应补充截图与完成图标');
+  const html = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(html.includes('/js/core/screen-capture.js'), '页面应加载截图模块');
+  const app = readFileSync(path.join(ROOT, 'js/core/app.js'), 'utf8');
+  assert.ok(app.includes('buildCaptureButton') && app.includes('ScreenCapture.start()'), '顶栏应有全局截图入口');
+  const annot = readFileSync(path.join(ROOT, 'js/views/annotator.js'), 'utf8');
+  assert.ok(annot.includes('id="btn-screen"') && annot.includes('ScreenCapture.takePending()'), '批注页应接入截图底图');
+  const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  for (const sel of ['.sc-root', '.sc-mask', '.sc-selection', '.sc-toolbar']) assert.ok(css.includes(sel), `样式缺少 ${sel}`);
+
+  load('js/core/screen-capture.js');
+  assert.equal(globalThis.ScreenCapture.hasPending(), false);
+  assert.equal(globalThis.ScreenCapture.takePending(), null);
+});

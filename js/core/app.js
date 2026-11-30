@@ -18,6 +18,7 @@ window.App = {
     await Store.init();
     Ktx.init();
     this.buildNav();
+    this.buildCaptureButton();
     this.updateTopbarHeight();
     window.addEventListener('resize', () => this.updateTopbarHeight());
     Store.on('config-changed', () => this.updateBadge());
@@ -36,6 +37,17 @@ window.App = {
     const nav = document.getElementById('nav');
     nav.innerHTML = this.tabs.map(([id, label]) =>
       `<a href="#${id}" data-view="${id}">${label}</a>`).join('');
+  },
+
+  buildCaptureButton() {
+    if (document.getElementById('btn-screen-capture')) return;
+    const btn = document.createElement('button');
+    btn.id = 'btn-screen-capture';
+    btn.className = 'btn btn-ghost btn-sm top-capture';
+    btn.title = '网页截图：框选区域后可涂鸦，完成后进入截图批注';
+    btn.innerHTML = `${Icon.svg('camera', 15)} 截图`;
+    btn.onclick = () => ScreenCapture.start();
+    document.querySelector('.top-actions')?.prepend(btn);
   },
 
   updateBadge() {

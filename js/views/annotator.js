@@ -33,9 +33,10 @@ Views.annotator = {
                 <div style="font-size:40px">✂️</div>
                 <div><b>导入底图开始批注</b></div>
                 <div>Ctrl+V 粘贴截图 · 拖拽图片进来 · 或使用下方按钮</div>
-                <div style="display:flex;gap:10px;margin-top:6px">
+                <div style="display:flex;gap:10px;margin-top:6px;flex-wrap:wrap">
                   <button class="btn btn-primary btn-sm" id="drop-upload">上传图片</button>
-                  <button class="btn btn-sm" id="drop-capture">📷 截取题目</button>
+                  <button class="btn btn-sm" id="drop-screen">📷 网页截图</button>
+                  <button class="btn btn-sm" id="drop-capture">截取题目</button>
                   <button class="btn btn-sm" id="drop-url">图片 URL</button>
                 </div>
               </div>
@@ -72,7 +73,8 @@ Views.annotator = {
               <div class="card-title">底图来源</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
                 <button class="btn btn-sm" id="btn-upload">上传</button>
-                <button class="btn btn-sm" id="btn-capture">📷 截取题目</button>
+                <button class="btn btn-sm" id="btn-screen">📷 网页截图</button>
+                <button class="btn btn-sm" id="btn-capture">截取题目</button>
                 <button class="btn btn-sm" id="btn-url">URL</button>
               </div>
             </div>
@@ -336,6 +338,8 @@ Views.annotator = {
       if (url) await this.setImage(url);
     };
     container.querySelector('#btn-capture').onclick = container.querySelector('#drop-capture').onclick = () => this.captureQuestion();
+    const startScreenCapture = () => ScreenCapture.start({ onDone: dataUrl => this.setImage(dataUrl) });
+    container.querySelector('#btn-screen').onclick = container.querySelector('#drop-screen').onclick = startScreenCapture;
 
     // 拖拽导入
     stage.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('dragover'); });
@@ -517,6 +521,13 @@ Views.annotator = {
     // ---------- 初始化 ----------
     renderAnnotList();
     if (this.currentId) await this.openDoc(this.currentId);
+    // 从其他页面发起的截图：完成后自动落到新建批注文档
+    const pending = ScreenCapture.takePending();
+    if (pending) {
+      this.newDoc();
+      await this.setImage(pending);
+      renderAnnotList();
+    }
 
     this._cleanup = () => {
       document.removeEventListener('paste', onPaste);
