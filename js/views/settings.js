@@ -14,9 +14,19 @@ Views.settings = {
         <div class="card">
           <div class="card-title">🤖 大模型 API <span id="ai-status" class="chip ${Store.aiLive() ? 'chip-good' : ''}">${Store.aiLive() ? '已配置' : '未配置（演示模式）'}</span></div>
           <div class="field">
+            <label class="field-label">接口协议</label>
+            <select class="select" id="ai-provider">
+              <option value="openai" ${(ai.provider || 'openai') === 'openai' ? 'selected' : ''}>OpenAI 兼容（DeepSeek / 通义 / Moonshot / GLM / vLLM / Ollama…）</option>
+              <option value="azure" ${ai.provider === 'azure' ? 'selected' : ''}>Azure OpenAI</option>
+              <option value="anthropic" ${ai.provider === 'anthropic' ? 'selected' : ''}>Anthropic Messages</option>
+              <option value="gemini" ${ai.provider === 'gemini' ? 'selected' : ''}>Google Gemini</option>
+            </select>
+            <div class="field-hint" id="ai-provider-hint">自动拼接 /chat/completions；也可直接填完整接口地址</div>
+          </div>
+          <div class="field">
             <label class="field-label">接口地址 baseUrl</label>
             <input class="input" id="ai-url" value="${U.esc(ai.baseUrl)}" placeholder="https://api.deepseek.com/v1 或 https://api.openai.com/v1">
-            <div class="field-hint">OpenAI 兼容接口；以 /v1 结尾会自动拼接 /chat/completions</div>
+            <div class="field-hint">OpenAI 兼容接口以 /v1 结尾会自动拼接 /chat/completions；Azure / Anthropic / Gemini 由适配层自动构造</div>
           </div>
           <div class="field">
             <label class="field-label">API Key</label>
@@ -46,6 +56,29 @@ Views.settings = {
               </select>
             </div>
           </div>
+          <details class="ai-advanced" id="ai-advanced" style="margin-top:10px">
+            <summary style="cursor:pointer;color:var(--ink-2);font-size:13px">兼容性与高级设置（超时 / 重试 / 自定义头）</summary>
+            <div class="form-row" style="margin-top:10px">
+              <div class="field"><label class="field-label">Azure 部署名</label><input class="input" id="ai-azure-deploy" value="${U.esc(ai.azureDeployment || '')}" placeholder="gpt-4o-mini"></div>
+              <div class="field"><label class="field-label">API 版本</label><input class="input" id="ai-api-version" value="${U.esc(ai.apiVersion || '')}" placeholder="Azure 2024-02-01 / Anthropic 2023-06-01"></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label class="field-label">OpenAI-Organization</label><input class="input" id="ai-org" value="${U.esc(ai.organization || '')}"></div>
+              <div class="field"><label class="field-label">OpenAI-Project</label><input class="input" id="ai-project" value="${U.esc(ai.project || '')}"></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label class="field-label">读取超时（秒）</label><input class="input" id="ai-timeout" type="number" min="10" max="900" value="${ai.readTimeout || 180}"></div>
+              <div class="field"><label class="field-label">自动重试次数</label><input class="input" id="ai-retries" type="number" min="0" max="3" value="${ai.maxRetries ?? 1}"></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label class="field-label">max_completion_tokens（0 = 用 max_tokens）</label><input class="input" id="ai-max-completion" type="number" min="0" value="${ai.maxCompletionTokens || 0}"></div>
+              <div class="field"><label class="field-label">reasoning_effort</label><input class="input" id="ai-reasoning" value="${U.esc(ai.reasoningEffort || '')}" placeholder="low / medium / high"></div>
+            </div>
+            <label class="checkbox-row"><input type="checkbox" id="ai-omit-temp" ${ai.omitTemperature ? 'checked' : ''}><span>推理模型不接受 temperature 时不发送该字段</span></label>
+            <div class="field"><label class="field-label">自定义请求头（每行 Name: Value）</label><textarea class="textarea" id="ai-extra-headers" rows="3" placeholder="X-Client: zhixue">${U.esc(ai.extraHeaders || '')}</textarea></div>
+            <div class="field"><label class="field-label">自定义请求体字段（JSON 对象）</label><textarea class="textarea" id="ai-extra-body" rows="3" placeholder='{"top_p": 0.9}'>${U.esc(ai.extraBody || '')}</textarea></div>
+            <div class="field-hint">遇到「read operation timed out」：增大读取超时 / 开启重试；慢推理模型可关闭 temperature、改用 max_completion_tokens 或缩短上下文。</div>
+          </details>
           <div class="field">
             <label class="field-label">温度 temperature（${ai.temperature}）</label>
             <input type="range" id="ai-temp" min="0" max="1" step="0.1" value="${ai.temperature}">
@@ -132,24 +165,59 @@ Views.settings = {
       </div>`;
 
     // ---------- AI 配置 ----------
-    container.querySelector('#ai-temp').oninput = e => e.target.previousElementSibling;
+    const PROVIDER_HINTS = {
+      openai: '自动拼接 /chat/completions；也可直接填完整接口地址',
+      azure: '按部署名构造 /openai/deployments/{deployment}/chat/completions?api-version=…',
+      anthropic: '自动构造 /v1/messages；system 与 tools 会转换为 Anthropic 格式',
+      gemini: '自动构造 /models/{model}:generateContent；向量走 :embedContent',
+    };
+    const updateProviderHint = () => {
+      const el = container.querySelector('#ai-provider-hint');
+      if (el) el.textContent = PROVIDER_HINTS[container.querySelector('#ai-provider').value] || '';
+    };
+    container.querySelector('#ai-provider').onchange = updateProviderHint;
+    updateProviderHint();
+    container.querySelector('#ai-temp').oninput = e => {
+      const label = e.target.previousElementSibling;
+      if (label) label.textContent = `温度 temperature（${e.target.value}）`;
+    };
     const collectAI = () => ({
       ...Store.config.ai,
+      provider: container.querySelector('#ai-provider').value,
       baseUrl: container.querySelector('#ai-url').value.trim(),
       apiKey: container.querySelector('#ai-key').value.trim(),
       chatModel: container.querySelector('#ai-chat').value.trim(),
       visionModel: container.querySelector('#ai-vision').value.trim(),
       embedModel: container.querySelector('#ai-embed').value.trim(),
       authStyle: container.querySelector('#ai-auth').value,
+      azureDeployment: container.querySelector('#ai-azure-deploy').value.trim(),
+      apiVersion: container.querySelector('#ai-api-version').value.trim(),
+      organization: container.querySelector('#ai-org').value.trim(),
+      project: container.querySelector('#ai-project').value.trim(),
+      extraHeaders: container.querySelector('#ai-extra-headers').value.trim(),
+      extraBody: container.querySelector('#ai-extra-body').value.trim(),
+      readTimeout: U.clamp(+container.querySelector('#ai-timeout').value || 180, 10, 900),
+      maxRetries: U.clamp(+container.querySelector('#ai-retries').value || 0, 0, 3),
+      omitTemperature: container.querySelector('#ai-omit-temp').checked,
+      maxCompletionTokens: Math.max(0, +container.querySelector('#ai-max-completion').value || 0),
+      reasoningEffort: container.querySelector('#ai-reasoning').value.trim(),
       temperature: +container.querySelector('#ai-temp').value,
     });
 
     // 回填表单（切换 Agent 配置后无需刷新页面）
     const setAIFields = ai => {
       const set = (sel, v) => { const el = container.querySelector(sel); if (el) el.value = v ?? ''; };
+      set('#ai-provider', ai.provider || 'openai');
       set('#ai-url', ai.baseUrl); set('#ai-key', ai.apiKey); set('#ai-chat', ai.chatModel);
       set('#ai-vision', ai.visionModel); set('#ai-embed', ai.embedModel);
       set('#ai-auth', ai.authStyle || 'bearer'); set('#ai-temp', ai.temperature ?? 0.3);
+      set('#ai-azure-deploy', ai.azureDeployment || ''); set('#ai-api-version', ai.apiVersion || '');
+      set('#ai-org', ai.organization || ''); set('#ai-project', ai.project || '');
+      set('#ai-extra-headers', ai.extraHeaders || ''); set('#ai-extra-body', ai.extraBody || '');
+      set('#ai-timeout', ai.readTimeout || 180); set('#ai-retries', ai.maxRetries ?? 1);
+      set('#ai-max-completion', ai.maxCompletionTokens || 0); set('#ai-reasoning', ai.reasoningEffort || '');
+      container.querySelector('#ai-omit-temp').checked = !!ai.omitTemperature;
+      updateProviderHint();
       const temp = container.querySelector('#ai-temp');
       if (temp?.previousElementSibling) temp.previousElementSibling.textContent = `温度 temperature（${temp.value}）`;
       const chip = container.querySelector('#ai-status');

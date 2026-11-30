@@ -1,10 +1,23 @@
 // Agent 配置管理：保存 / 导入 / 导出 / 切换大模型配置预设。
 // 预设存于 config.agentProfiles，与 data/config.json 一起本地保存；导出默认隐藏 API Key，列表/弹窗不展示密钥。
 window.AgentProfiles = (() => {
-  const AI_FIELDS = ['baseUrl', 'apiKey', 'chatModel', 'visionModel', 'embedModel', 'authStyle', 'temperature', 'maxTokens'];
+  const AI_FIELDS = [
+    'provider', 'baseUrl', 'apiKey', 'chatModel', 'visionModel', 'embedModel', 'authStyle',
+    'azureDeployment', 'apiVersion', 'organization', 'project', 'extraHeaders', 'extraBody',
+    'readTimeout', 'maxRetries', 'omitTemperature', 'maxCompletionTokens', 'reasoningEffort',
+    'temperature', 'maxTokens',
+  ];
 
   const all = () => (Store.config.agentProfiles ||= []);
-  const signature = ai => JSON.stringify(AI_FIELDS.map(k => ai?.[k] ?? ''));
+  // 缺省值与 fromAI 保持一致，避免旧配置缺少新字段时误判为不同配置
+  const DEFAULTS = {
+    provider: 'openai', authStyle: 'bearer', temperature: 0.3, maxTokens: 8192,
+    readTimeout: 180, maxRetries: 1, omitTemperature: false, maxCompletionTokens: 0,
+  };
+  const signature = ai => JSON.stringify(AI_FIELDS.map(k => {
+    const v = ai?.[k];
+    return v == null || v === '' ? (DEFAULTS[k] ?? '') : v;
+  }));
   const activeId = () => {
     const sig = signature(Store.config.ai);
     return all().find(p => signature(p) === sig)?.id || null;
@@ -19,6 +32,12 @@ window.AgentProfiles = (() => {
       baseUrl: ai.baseUrl || '', apiKey: ai.apiKey || '',
       chatModel: ai.chatModel || '', visionModel: ai.visionModel || '', embedModel: ai.embedModel || '',
       authStyle: ai.authStyle || 'bearer', temperature: ai.temperature ?? 0.3, maxTokens: ai.maxTokens ?? 8192,
+      provider: ai.provider || 'openai', azureDeployment: ai.azureDeployment || '', apiVersion: ai.apiVersion || '',
+      organization: ai.organization || '', project: ai.project || '',
+      extraHeaders: ai.extraHeaders || '', extraBody: ai.extraBody || '',
+      readTimeout: ai.readTimeout || 180, maxRetries: ai.maxRetries ?? 1,
+      omitTemperature: !!ai.omitTemperature, maxCompletionTokens: ai.maxCompletionTokens || 0,
+      reasoningEffort: ai.reasoningEffort || '',
       source: meta.source || 'manual', createdAt: U.now(), updatedAt: U.now(),
     };
   }

@@ -128,9 +128,13 @@
 - **Agent 编辑模式（完整 function calling）**：对话栏头部点 `✎` 开启后，AI 可通过 `edit_note` 工具**直接改写笔记**——改写选中文本 / 改写指定块 / 块后插入 / 末尾追加 / 重写整篇 / 改标题 / 批量设色。每次调用先弹出改动摘要**逐项征求确认**，执行前自动存版本快照（来源 `ai-agent`，可在「历史」恢复）；工具调用在回答上方折叠显示 `工具调用 · N 项`，展开可看每个工具的中文名、原始函数名、参数与返回 JSON，不再平铺刷屏。后端代理透传 `tools` / `tool_choice` 并回传 `tool_calls`，遇到上游 `Invalid provider request` 会自动降级去掉工具参数重试；HTML 一律二次消毒
 
 ### 🤖 大模型接入（可调参）
-- 任何 **OpenAI 兼容接口**：DeepSeek / 通义 compatible-mode / OpenAI / Moonshot / GLM / Dots…
-- 认证方式可选 `Authorization: Bearer`（OpenAI 标准）或 `api-key` 请求头（Dots 等平台）
-- **Agent 配置管理**：设置页可把当前接口/密钥/模型存为预设，也可一次导入多个配置 JSON（含 `{profiles:[...]}`），按配置签名自动去重更新；历史列表支持切换、重命名、单条/全部导出、删除。顶栏「Agent」按钮可随时弹出列表一键切换，切换后立即生效
+- 支持 4 类主流协议：**OpenAI 兼容**（DeepSeek / 通义 compatible-mode / OpenAI / Moonshot / GLM / vLLM / Ollama / Dots…）、**Azure OpenAI**、**Anthropic Messages**、**Google Gemini**。选择协议后适配层自动构造 `/chat/completions`、`/openai/deployments/{deployment}/...`、`/v1/messages`、`/models/{model}:generateContent` 等请求路径；也可在 baseUrl 直接填完整接口地址
+- 请求与响应统一归一化：`tools` / `tool_choice` / `tool_calls` 可跨协议使用，system 消息与工具结果会转成各协议的等价结构；OpenAI 图片块会转成 Anthropic `image` 与 Gemini `inline_data`，圈选提问 / 手写照片不再只对 Anthropic / Gemini 发送 JSON 文本
+- 认证方式可选 `Authorization: Bearer`、`api-key` 请求头；Anthropic 用 `x-api-key` + `anthropic-version`，Gemini 用 `x-goog-api-key`，Azure 用 `api-key`。另可配置 OpenAI-Organization / Project、自定义请求头与自定义请求体 JSON（认证头与传输头禁止被配置覆盖）
+- **稳定性 / 超时治理**：`读取超时` 默认 180 秒、`自动重试` 默认 1 次，429 / 5xx / 网络抖动 / socket timeout 均按指数退避重试并尊重 `Retry-After`；最终超时返回 `code=timeout`、HTTP 504 与可操作提示，不再笼统报「代理异常：The read operation timed out」。前端按超时 / 限流 / 请求格式分别提示，并支持「停止」按钮通过 `AbortSignal` 取消生成
+- 推理模型兼容项：`omitTemperature` 可关闭 `temperature`，`max_completion_tokens` 可替代 `max_tokens`，`reasoning_effort` 可透传 `low / medium / high`；上游拒绝工具参数或 token 字段时会自动降级简化请求后重试一次
+- 错误详情统一脱敏并截断，避免把密钥或上游 header/body 原样回显
+- **Agent 配置管理**：设置页可把当前接口/密钥/模型/协议/超时/重试/高级字段存为预设，也可一次导入多个配置 JSON（含 `{profiles:[...]}`），按配置签名自动去重更新；历史列表支持切换、重命名、单条/全部导出、删除。顶栏「Agent」按钮可随时弹出列表一键切换，切换后立即生效并回填设置页表单
 - 配置导出**默认隐藏 API Key**；整库备份同样清空当前与历史配置密钥，恢复时沿用本机已有密钥，列表与切换弹窗不展示密钥
 - **13 组提示词全部可视化编辑**（批改 / 本质思路 / 标签 / 模板生成 / 扩容 / 相似度裁决 / 圈选提问 / 题库解析 / 从笔记出题 / 右键提问 / 笔记多轮对话 / **笔记编辑助手** / 对话历史压缩），即改即生效
 - 相似度权重与阈值滑杆可调（误归并 → 提高置信阈值；漏归并 → 提高关键词权重）
@@ -151,20 +155,21 @@ python3 server.py
 
 > 产品愿景与后续计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-**接入真实 AI**：设置页填写接口地址（如 `https://api.deepseek.com/v1`）、API Key、模型名 → 「连接测试」。Key 仅存本机 `data/config.json`，所有调用经本地服务器代理。
+**接入真实 AI**：设置页选择接口协议，填写 baseUrl（如 `https://api.deepseek.com/v1`）、API Key、模型名 → 「连接测试」；Azure 还需部署名与 api-version，Anthropic / Gemini 按协议填对应 Key 与模型。遇到 `read operation timed out` 时打开「兼容性与高级设置」增大读取超时 / 自动重试，或关闭 temperature、缩短上下文。Key 仅存本机 `data/config.json`，所有调用经本地服务器代理。
 
 ## 🏗️ 架构
 
 ```
-浏览器 (vanilla JS SPA，无构建) ⇄ Python 标准库服务器 ⇄ OpenAI 兼容大模型 API
+浏览器 (vanilla JS SPA，无构建) ⇄ Python 标准库服务器 + ai_providers.py ⇄ OpenAI / Azure / Anthropic / Gemini API
                                     ├─ 静态服务（/js /css /vendor）
                                     ├─ 数据 API（data/db.json 全量读写）
                                     ├─ 图片上传（dataURL → data/images/ 落盘）
-                                    └─ AI 代理（/api/ai/chat、/api/ai/embed，规避 CORS）
+                                    └─ AI 代理（/api/ai/chat、/api/ai/embed，协议归一化 + 超时重试 + 错误脱敏）
 ```
 
 ```
-├── server.py            # 服务器：静态 + 数据 API + 上传 + AI 代理（标准库实现）
+├── server.py            # 服务器：静态 + 数据 API + 上传 + AI 路由（标准库实现）
+├── ai_providers.py      # 大模型适配层：OpenAI / Azure / Anthropic / Gemini + 超时重试 + 脱敏
 ├── index.html           # SPA 壳（笔记 / 批注 / 刷题 / 三本 / 模板库 / 设置 / 帮助）
 ├── design-system.html   # 视觉基准（样式指南）
 ├── css/app.css          # 设计系统（宣纸 + 墨 + 朱批色板）

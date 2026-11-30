@@ -87,14 +87,14 @@ print('OK' if ok and not bad else 'FAIL')`;
   assert.equal(out.trim(), 'OK');
 });
 
-test('server.py：代理透传 tools，并在上游拒绝工具参数时自动降级（源码契约）', () => {
-  const src = readFileSync(path.join(ROOT, 'server.py'), 'utf8');
+test('ai_providers.py：代理透传 tools，并在上游拒绝工具参数时自动降级（源码契约）', () => {
+  const src = readFileSync(path.join(ROOT, 'ai_providers.py'), 'utf8');
   assert.match(src, /body\["tools"\] = tools/);
-  assert.match(src, /"tool_calls": tool_calls/);
+  assert.match(src, /"tool_calls": calls/);
   assert.match(src, /payload\.get\("tool_choice"\)/);
   assert.match(src, /invalid provider request/, '应识别上游 Invalid provider request');
-  assert.match(src, /if k not in \("tools", "tool_choice", "max_tokens"\)/, '降级请求应去掉工具与输出上限参数');
-  assert.match(src, /已自动尝试简化请求/, '重试失败应给出明确提示');
+  assert.match(src, /if k not in \("tools", "tool_choice", "max_tokens", "max_completion_tokens"\)/, '降级请求应去掉工具与输出上限参数');
+  assert.match(src, /"timeout", 504/, '超时应返回明确 504 而非通用代理异常');
 });
 
 test('provider：edit_note 工具定义包含 6 种受控操作（源码契约）', () => {
@@ -337,7 +337,7 @@ test('provider：CRUD 工具集（create/update/delete）仅编辑模式提供�
   }
   assert.match(src, /\.\.\.NOTE_CRUD_TOOLS/, 'CRUD 工具应并入编辑模式工具集');
   assert.match(src, /await toolResult\(call, onToolCall, onRead, onCrud\)/, 'toolResult 应接收 onCrud');
-  assert.match(src, /onCrud = null \}\)/, 'ctxChat 应有 onCrud 参数');
+  assert.match(src, /onCrud = null, signal = null \}\)/, 'ctxChat 应有 onCrud 与 signal 参数');
   assert.match(src, /编辑模式未开启，无法增删改内容/, '无执行器时 CRUD 工具应明确报错');
 });
 
@@ -495,7 +495,7 @@ test('note-chat：缩小后回答继续并在完成时提示（源码契约）',
   const src = readFileSync(path.join(ROOT, 'js/core/note-chat.js'), 'utf8');
   assert.match(src, /function toggleMinimize\(w\)/, '应有缩小/展开切换');
   assert.ok(src.includes("w.pending ? '回答中…'"), '缩小标签头应显示回答中');
-  assert.ok(src.includes("if (w.minimized) UI.toast(`「${s.title || '对话'}」回答已完成`"), '完成后应提示用户');
+  assert.ok(src.includes("if (w.minimized) UI.toast(`「${s.title || '对话'}」${cancelled ? '已停止' : '回答已完成'}`"), '完成后应提示用户');
   assert.ok(src.includes('if (!w.minimized) windows.forEach(other => {'), '恢复窗口应让其他窗口缩小，避免遮挡');
   const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
   assert.match(css, /\.chat-drawer\.minimized/, '应有缩小态样式');
@@ -897,4 +897,88 @@ test('笔记页：工具栏可折叠、专注模式与正文最大化（源码�
     assert.ok(css.includes(sel), `样式缺少 ${sel}`);
   }
   assert.match(css, /\.editor-area \{\s*\n\s*flex: 1; overflow-y: auto; padding: 18px clamp\(/, '正文区域应更宽松');
+});
+
+test('ai_providers：多协议 URL、请求体与响应归一化（Python 实跑）', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const code = `
+import sys
+sys.path.insert(0, ${JSON.stringify(ROOT)})
+import ai_providers as A
+base = {'provider':'openai','apiKey':'sk-secret-123456','baseUrl':'https://api.example.com/v1','chatModel':'m','readTimeout':30,'maxRetries':0}
+assert A.build_url(base['baseUrl'],'chat',base,'m') == 'https://api.example.com/v1/chat/completions'
+assert A.build_url(base['baseUrl'],'embed',base,'e') == 'https://api.example.com/v1/embeddings'
+full = dict(base, baseUrl='https://api.example.com/v1/chat/completions')
+assert A.build_url(full['baseUrl'],'embed',full,'e') == 'https://api.example.com/v1/embeddings'
+az = dict(base, provider='azure', azureDeployment='dep', apiVersion='2024-06-01')
+assert A.build_url(az['baseUrl'],'chat',az,'m') == 'https://api.example.com/openai/deployments/dep/chat/completions?api-version=2024-06-01'
+an = dict(base, provider='anthropic')
+assert A.build_url(an['baseUrl'],'chat',an,'m') == 'https://api.example.com/v1/messages'
+ge = dict(base, provider='gemini')
+assert A.build_url('https://generativelanguage.googleapis.com/v1beta','chat',ge,'gemini-2.0-flash') == 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent'
+assert 'x-api-key' in A.build_headers(an) and A.build_headers(an)['anthropic-version'] == '2023-06-01'
+assert A.build_headers(dict(base, provider='azure'))['api-key'] == 'sk-secret-123456'
+assert A.build_headers(base)['Authorization'] == 'Bearer sk-secret-123456'
+msgs = [{'role':'system','content':'规则'},{'role':'user','content':'你好'}]
+tools = [{'type':'function','function':{'name':'f','description':'d','parameters':{'type':'object'}}}]
+ab = A.build_chat_body(an, {'messages':msgs,'tools':tools,'max_tokens':128}, 'm')
+assert ab['system'] == '规则' and ab['max_tokens'] == 128 and ab['tools'][0]['input_schema']['type'] == 'object'
+gb = A.build_chat_body(ge, {'messages':msgs,'tools':tools,'max_tokens':128}, 'm')
+assert gb['systemInstruction']['parts'][0]['text'] == '规则' and gb['generationConfig']['maxOutputTokens'] == 128
+assert gb['tools']['functionDeclarations'][0]['name'] == 'f'
+r = A.normalize_chat_response({'content':[{'type':'text','text':'ok'},{'type':'tool_use','id':'1','name':'f','input':{'a':1}}]},'anthropic')
+assert r['content'] == 'ok' and r['tool_calls'][0]['function']['name'] == 'f'
+g = A.normalize_chat_response({'candidates':[{'content':{'parts':[{'text':'hi'},{'functionCall':{'name':'f','args':{'x':2}}}]}}]},'gemini')
+assert g['content'] == 'hi' and '"x": 2' in g['tool_calls'][0]['function']['arguments']
+assert A.normalize_embed_response({'embedding':{'values':[0.1,0.2]}},'gemini') == {'vectors':[[0.1,0.2]]}
+assert 'sk-secret-123456' not in A.sanitize('bad sk-secret-123456 header', 'sk-secret-123456')
+import base64, socket
+img = 'data:image/png;base64,' + base64.b64encode(b'png').decode()
+img_msgs = [{'role':'user','content':[{'type':'text','text':'看图'},{'type':'image_url','image_url':{'url':img}}]}]
+ab_img = A.build_chat_body(an, {'messages':img_msgs}, 'm')
+assert ab_img['messages'][0]['content'][1]['type'] == 'image'
+assert ab_img['messages'][0]['content'][1]['source']['data'] == base64.b64encode(b'png').decode()
+gb_img = A.build_chat_body(ge, {'messages':img_msgs}, 'm')
+assert gb_img['contents'][0]['parts'][1]['inline_data']['mime_type'] == 'image/png'
+orig = A.urllib.request.urlopen
+A.urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(socket.timeout('read timed out'))
+try:
+    try:
+        A.post_json('https://api.example.com/v1/chat/completions', {}, {}, {'readTimeout':30,'maxRetries':0})
+        raise AssertionError('应返回 timeout 错误')
+    except A.AIProxyError as e:
+        assert e.code == 'timeout' and e.status == 504 and e.retryable and '已自动重试 0 次' in e.message
+finally:
+    A.urllib.request.urlopen = orig
+print('ok')
+`;
+  const out = execFileSync('python3', ['-c', code], { encoding: 'utf8', cwd: ROOT });
+  assert.equal(out.trim(), 'ok');
+});
+
+test('大模型配置与对话：兼容协议、超时与取消（源码契约）', () => {
+  const server = readFileSync(path.join(ROOT, 'server.py'), 'utf8');
+  for (const s of ['"provider": "openai"', '"readTimeout": 180', '"maxRetries": 1', '"extraHeaders": ""', 'ai_cfg.update', 'AIProxyError as e']) {
+    assert.ok(server.includes(s), `服务端缺少 ${s}`);
+  }
+  const providers = readFileSync(path.join(ROOT, 'ai_providers.py'), 'utf8');
+  for (const p of ['provider == "azure"', 'provider == "anthropic"', 'provider == "gemini"', 'socket.timeout', 'Retry-After', 'def sanitize', '_anthropic_content', '_gemini_parts']) {
+    assert.ok(providers.includes(p), `适配层缺少 ${p}`);
+  }
+  const settings = readFileSync(path.join(ROOT, 'js/views/settings.js'), 'utf8');
+  for (const id of ['ai-provider', 'ai-timeout', 'ai-retries', 'ai-azure-deploy', 'ai-extra-headers', 'ai-extra-body', 'ai-omit-temp']) {
+    assert.ok(settings.includes(id), `设置页缺少 ${id}`);
+  }
+  const api = readFileSync(path.join(ROOT, 'js/core/api.js'), 'utf8');
+  assert.ok(api.includes('AbortController') && api.includes('opts.signal'), 'API 层应支持取消');
+  assert.ok(api.includes('err.code = data.code'), '应保留上游错误码供 UI 分类提示');
+  assert.ok(api.includes('err.fromServer = true') && api.includes('e.fromServer || e.code'), '服务端错误不应被当作网络异常改写');
+  const chat = readFileSync(path.join(ROOT, 'js/core/note-chat.js'), 'utf8');
+  assert.ok(chat.includes('data-role="cancel"') && chat.includes('w.abort.abort()'), '对话中应可停止生成');
+  assert.ok(chat.includes("e.code === 'timeout'"), '超时应给出专属提示');
+  assert.ok(chat.includes('cancelled ? \'已停止\' : \'回答已完成\''), '取消后不应误报回答完成');
+  const provider = readFileSync(path.join(ROOT, 'js/ai/provider.js'), 'utf8');
+  assert.ok(chat.includes('signal: controller.signal'), '对话应创建并传递 AbortSignal');
+  assert.ok(provider.includes('}, false, { signal })') && provider.includes('}, true, { signal })'), '取消信号应传到代理');
+  assert.ok(provider.includes('imageDataUrl ? [imageDataUrl] : []'), '无图片时不应构造 undefined 图片块');
 });

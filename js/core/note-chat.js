@@ -322,7 +322,8 @@ window.NoteChat = (() => {
               <textarea class="chat-input"${idAttr('chat-input')} rows="2" placeholder="继续针对这篇笔记提问… 输入 @ 引用笔记/题库等内容（Enter 发送，Shift+Enter 换行）"></textarea>
               <div class="chat-composer-foot">
                 <span class="chat-status"${idAttr('chat-status')}></span>
-                <button class="btn btn-primary btn-sm"${idAttr('chat-send')}>发送</button>
+                <button class="btn btn-primary btn-sm" data-role="send"${idAttr('chat-send')}>发送</button>
+                <button class="btn btn-ghost btn-sm" data-role="cancel"${idAttr('chat-cancel')} hidden>停止</button>
               </div>
             </div>
           </div>
@@ -343,7 +344,8 @@ window.NoteChat = (() => {
       refs: drawer.querySelector('.chat-refs'),
       input: drawer.querySelector('.chat-input'),
       status: drawer.querySelector('.chat-status'),
-      send: drawer.querySelector('.chat-composer-foot .btn'),
+      send: drawer.querySelector('[data-role="send"]'),
+      cancel: drawer.querySelector('[data-role="cancel"]'),
     };
     w.cleanups = [];
 
@@ -480,6 +482,9 @@ window.NoteChat = (() => {
     });
 
     w.els.send.addEventListener('click', () => send(w));
+    w.els.cancel.addEventListener('click', () => {
+      if (w.abort) { w.abort.abort(); UI.toast('已请求停止生成', 'info'); }
+    });
     w.els.refs.addEventListener('click', e => e.stopPropagation());
     w.els.input.addEventListener('input', () => handleAtInput(w));
     w.els.input.addEventListener('keydown', e => {
@@ -669,6 +674,7 @@ window.NoteChat = (() => {
     const blocked = w.pending || w.compacting;
     w.els.input.disabled = blocked;
     w.els.send.disabled = blocked;
+    w.els.cancel.hidden = !w.pending;
     w.els.compact.disabled = blocked;
     w.els.status.textContent = w.pending ? 'AI 思考中…'
       : w.compacting ? '整理长期记忆…'
@@ -740,7 +746,10 @@ window.NoteChat = (() => {
     const agentMode = w.agentMode;
     const history = opts.history || s.messages.slice(0, -1);
     const insertAt = opts.insertAt;
+    let cancelled = false;
     w.pending = true;
+    const controller = new AbortController();
+    w.abort = controller;
     renderAll(w);
     const insert = msg => {
       if (insertAt == null) s.messages.push(msg);
@@ -779,6 +788,7 @@ window.NoteChat = (() => {
           noteId: note?.id || '',
           onToolCall: RichAsk.executeNoteEdit,
           onCrud: RichAsk.executeAgentOp,
+          signal: controller.signal,
         })
         : await AI.ctxChat({
           noteTitle: s.noteTitle || note?.title || '当前笔记',
@@ -789,6 +799,7 @@ window.NoteChat = (() => {
           summary: memoryOf(s).summary,
           refsText, globalDigest, quotedAnswer, parentQuestion,
           noteId: note?.id || '',
+          signal: controller.signal,
         });
       const html = U.asText(res?.html ?? '');
       const cited = extractRefs(html);
@@ -801,20 +812,29 @@ window.NoteChat = (() => {
       Store.update(COLL, s.id, { messages: s.messages });
       await maybeCompact(w, s);
     } catch (e) {
+      if (e.name === 'AbortError' || controller.signal.aborted) { cancelled = true; return; }
       const msg = String(e.message || '未知错误');
+      const timeout = e.code === 'timeout' || e.name === 'TimeoutError' || /超时|timed out/i.test(msg);
+      const rate = e.code === 'rate_limited' || /429|rate.limit/i.test(msg);
       const badRequest = /Invalid provider request|上游 API 错误 (400|404)|tool|unsupported/i.test(msg);
+      const hint = timeout
+        ? '上游读取超时：可在「设置 → 大模型 API → 兼容性与高级设置」增大读取超时、增加自动重试；推理模型建议关闭 temperature 或缩短上下文。'
+        : rate ? '上游限流：请稍后重试，或在设置中增加自动重试次数。'
+          : badRequest ? '上游拒绝了请求格式。系统已自动尝试简化请求重试；若仍失败，请核对接口协议（OpenAI / Azure / Anthropic / Gemini）、Base URL 与模型名。'
+            : '';
       insert({
         id: U.uid('msg'), role: 'assistant', text: msg,
         html: `<p class="chat-error">AI 调用失败：${U.esc(msg)}</p>`
-          + (badRequest ? '<p class="chat-error-hint">上游拒绝了请求格式。系统已自动尝试去掉工具参数重试；若仍失败，请到「设置」核对 Base URL 与对话模型是否兼容。简单提问无需开启「编辑模式」。</p>' : ''),
-        error: true, createdAt: U.now(),
+          + (hint ? `<p class="chat-error-hint">${U.esc(hint)}</p>` : ''),
+        error: true, retryable: !!e.retryable, createdAt: U.now(),
       });
       Store.update(COLL, s.id, { messages: s.messages });
       UI.toast(e.message || 'AI 调用失败', 'error');
     } finally {
       w.pending = false;
+      w.abort = null;
       if (Store.find(COLL, s.id)) renderAll(w);
-      if (w.minimized) UI.toast(`「${s.title || '对话'}」回答已完成`, 'success');
+      if (w.minimized) UI.toast(`「${s.title || '对话'}」${cancelled ? '已停止' : '回答已完成'}`, cancelled ? 'info' : 'success');
       else if (w.el.isConnected) w.els.input.focus();
     }
   }

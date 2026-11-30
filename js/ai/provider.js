@@ -197,8 +197,8 @@ window.AI = (() => {
   }
 
   // 服务端代理返回 {content, tool_calls, usage}；content 可能是字符串、内容块数组或对象，统一取文本
-  async function rawChat(payload, raw = false) {
-    const resp = await Api.aiChat(payload);
+  async function rawChat(payload, raw = false, opts = {}) {
+    const resp = await Api.aiChat(payload, opts);
     if (raw) {
       return {
         content: U.asText(resp?.content ?? ''),
@@ -214,7 +214,7 @@ window.AI = (() => {
     return Math.min(Math.max(Number(Store.config?.ai?.maxTokens) || 0, 4096), 16000);
   }
 
-  async function callChat({ key, filled, images, model, temperature, maxTokens }) {
+  async function callChat({ key, filled, images, model, temperature, maxTokens, signal }) {
     const cfg = Store.config.ai;
     const content = images && images.length
       ? [{ type: 'text', text: filled }, ...images.map(u => ({ type: 'image_url', image_url: { url: u } }))]
@@ -229,7 +229,7 @@ window.AI = (() => {
       model: useModel,
       temperature: temperature ?? cfg.temperature,
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
-    });
+    }, false, { signal });
   }
 
   // ---------- 各用途 ----------
@@ -299,7 +299,7 @@ window.AI = (() => {
   async function ask(questionText, shape, imageDataUrl) {
     if (!live()) return Mock.ask(questionText, shape);
     const prompt = fill(Store.prompt('ask'), { shape, q: questionText });
-    const raw = await callChat({ key: 'ask', filled: prompt, images: [imageDataUrl] });
+    const raw = await callChat({ key: 'ask', filled: prompt, images: imageDataUrl ? [imageDataUrl] : [] });
     return { html: cleanHtml(raw), demo: false };
   }
 
@@ -651,7 +651,7 @@ window.AI = (() => {
 
   // 笔记右侧对话栏：长期记忆摘要 + 焦点笔记 + 近期轮次 + 相关历史召回 + @引用 + 全局内容摘要
   // onToolCall 或 onRead 存在时启用 function calling：编辑模式可改笔记；普通模式只带只读检索工具，可查全部内容。
-  async function ctxChat({ noteTitle, noteText, selection, question, history = [], summary = '', onToolCall = null, noteBlocks = '', refsText = '', globalDigest = '', quotedAnswer = '', parentQuestion = '', onRead = null, noteId = '', onCrud = null }) {
+  async function ctxChat({ noteTitle, noteText, selection, question, history = [], summary = '', onToolCall = null, noteBlocks = '', refsText = '', globalDigest = '', quotedAnswer = '', parentQuestion = '', onRead = null, noteId = '', onCrud = null, signal = null }) {
     const q = U.asText(question || '').trim();
     if (!q) throw new Error('问题不能为空');
     const { recent, recallText, stats } = assembleHistory(history, q);
@@ -681,7 +681,7 @@ window.AI = (() => {
       { role: 'user', content: q },
     ];
     if (!useTools) {
-      const raw = await rawChat({ messages, max_tokens: chatMaxTokens() });
+      const raw = await rawChat({ messages, max_tokens: chatMaxTokens() }, false, { signal });
       return { html: cleanHtml(raw), demo: false, context: stats };
     }
 
@@ -694,7 +694,7 @@ window.AI = (() => {
         tools: canEdit ? NOTE_EDIT_TOOLS : NOTE_READ_TOOLS,
         tool_choice: 'auto',
         max_tokens: chatMaxTokens(),
-      }, true);
+      }, true, { signal });
       if (!res.toolCalls.length) { finalText = res.content; break; }
       messages.push({ role: 'assistant', content: res.content || null, tool_calls: res.toolCalls });
       for (const call of res.toolCalls) {

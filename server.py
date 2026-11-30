@@ -7,8 +7,8 @@
   - 数据 API：GET/POST /api/state   （data/db.json 全量读写，单用户本地应用）
              GET/POST /api/config  （data/config.json：AI 配置/提示词/相似度参数）
   - 图片上传：POST /api/upload      （dataURL → data/images/ 落盘，返回 /images/... 地址）
-  - 大模型代理：POST /api/ai/chat   （转发 OpenAI 兼容 /chat/completions，规避浏览器 CORS）
-               POST /api/ai/embed  （转发 /embeddings，用于相似度精排，可选）
+  - 大模型代理：POST /api/ai/chat   （OpenAI 兼容 / Azure / Anthropic / Gemini 统一适配，规避 CORS）
+               POST /api/ai/embed  （向量接口，用于相似度精排，可选）
 
 启动：python3 server.py [--port 8765] [--host 127.0.0.1]
 """
@@ -21,8 +21,6 @@ import re
 import shutil
 import threading
 import time
-import urllib.error
-import urllib.request
 import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -62,6 +60,18 @@ DEFAULT_CONFIG = {
         "visionModel": "",  # 多模态模型（批改手写/照片、圈选提问）
         "embedModel": "",   # 可选，相似度精排
         "authStyle": "bearer",  # bearer: Authorization: Bearer；apikey: api-key 头（Dots 等平台）
+        "provider": "openai",   # openai | azure | anthropic | gemini
+        "azureDeployment": "",  # Azure OpenAI 部署名
+        "apiVersion": "",       # Azure api-version / Anthropic anthropic-version
+        "organization": "",     # OpenAI-Organization
+        "project": "",          # OpenAI-Project
+        "extraHeaders": "",     # 自定义请求头，每行 "Name: Value"
+        "extraBody": "",        # 自定义请求体字段（JSON 字符串，会覆盖同名默认字段）
+        "readTimeout": 180,     # 上游读取超时（秒）；慢推理模型可调大
+        "maxRetries": 1,        # 429/5xx/超时/网络抖动的自动重试次数
+        "omitTemperature": False,   # 推理模型不接受 temperature 时开启
+        "maxCompletionTokens": 0,   # 使用 max_completion_tokens 替代 max_tokens
+        "reasoningEffort": "",      # 如 low / medium / high
         "temperature": 0.4,
         "maxTokens": 4096,
     },
@@ -145,121 +155,7 @@ def load_db():
     return json.loads(json.dumps(DEFAULT_DB, ensure_ascii=False))
 
 
-def ai_endpoint(base_url: str, kind: str) -> str:
-    """把用户填的 baseUrl 规范化为完整接口地址。"""
-    base = base_url.strip().rstrip("/")
-    if base.endswith("/chat/completions") or base.endswith("/embeddings"):
-        return base
-    suffix = "/chat/completions" if kind == "chat" else "/embeddings"
-    if base.endswith("/v1"):
-        return base + suffix
-    return base + "/v1" + suffix
-
-
-def chat_text(value):
-    """把上游 message.content 归一为文本：兼容字符串 / 内容块数组 / 对象。"""
-    if value is None:
-        return ""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list):
-        return "".join(chat_text(v) for v in value)
-    if isinstance(value, dict):
-        for key in ("text", "content", "html", "value"):
-            if key in value:
-                text = chat_text(value[key])
-                if text:
-                    return text
-        if value.get("type") not in (None, "text"):
-            return ""
-        try:
-            return json.dumps(value, ensure_ascii=False)
-        except (TypeError, ValueError):
-            return ""
-    return str(value)
-
-
-def proxy_ai(payload: dict, cfg: dict, kind: str) -> dict:
-    """转发到 OpenAI 兼容接口。"""
-    ai = cfg.get("ai", {})
-    if not ai.get("baseUrl") or not ai.get("apiKey"):
-        raise RuntimeError("AI API 未配置：请在「设置」页填写接口地址与 API Key")
-    url = ai_endpoint(ai["baseUrl"], kind)
-    headers = {"Content-Type": "application/json"}
-    if ai.get("authStyle") == "apikey":
-        # 部分平台（如 Dots）使用自定义 api-key 头认证
-        headers["api-key"] = ai["apiKey"]
-    else:
-        headers["Authorization"] = f"Bearer {ai['apiKey']}"
-    if kind == "chat":
-        body = {
-            "model": payload.get("model") or ai.get("chatModel") or "",
-            "messages": payload.get("messages", []),
-            "temperature": payload.get("temperature", ai.get("temperature", 0.4)),
-            "max_tokens": payload.get("max_tokens", ai.get("maxTokens", 4096)),
-        }
-        # Function calling：透传 tools / tool_choice（仅接受白名单结构，避免把任意字段转发上游）
-        tools = payload.get("tools")
-        if isinstance(tools, list) and all(isinstance(t, dict) and t.get("type") == "function" for t in tools):
-            body["tools"] = tools
-            if payload.get("tool_choice") in ("auto", "none", "required") or isinstance(payload.get("tool_choice"), dict):
-                body["tool_choice"] = payload["tool_choice"]
-        if not body["model"]:
-            raise RuntimeError("未设置对话模型（chatModel）")
-    else:
-        body = {
-            "model": payload.get("model") or ai.get("embedModel") or "",
-            "input": payload.get("input", []),
-        }
-        if not body["model"]:
-            raise RuntimeError("未设置向量模型（embedModel）")
-    def post(payload_body):
-        req = urllib.request.Request(
-            url, data=json.dumps(payload_body, ensure_ascii=False).encode("utf-8"),
-            headers=headers, method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=300) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-
-    try:
-        result = post(body)
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", errors="replace")[:500]
-        # 部分 OpenAI 兼容网关（Dots 等）对 tools/tool_choice/max_tokens 支持不一致，会用
-        # 404/400 "Invalid provider request" 拒绝整次请求。自动降级为最朴素的 chat 请求重试一次，
-        # 这样简单问答不会因为工具参数而失败；工具模式仍优先尝试，失败后才降级。
-        bad_shape = e.code in (400, 404) and re.search(
-            r"invalid provider request|invalid request|unsupported|tool|function_call", detail, re.I)
-        if kind == "chat" and bad_shape and ("tools" in body or "max_tokens" in body):
-            simple = {k: v for k, v in body.items() if k not in ("tools", "tool_choice", "max_tokens")}
-            try:
-                result = post(simple)
-            except urllib.error.HTTPError as e2:
-                d2 = e2.read().decode("utf-8", errors="replace")[:500]
-                raise RuntimeError(f"上游 API 错误 {e2.code}：{d2}（已自动尝试简化请求）")
-            except urllib.error.URLError as e2:
-                raise RuntimeError(f"无法连接 AI 接口：{e2.reason}")
-        else:
-            raise RuntimeError(f"上游 API 错误 {e.code}：{detail}")
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"无法连接 AI 接口：{e.reason}")
-
-    if kind == "chat":
-        try:
-            msg = result["choices"][0]["message"]
-            content = chat_text(msg.get("content"))
-        except (KeyError, IndexError, TypeError):
-            raise RuntimeError(f"上游返回结构异常：{json.dumps(result, ensure_ascii=False)[:300]}")
-        # tool_calls 原样回传：前端负责校验 name/arguments 并执行
-        tool_calls = msg.get("tool_calls") or []
-        if not isinstance(tool_calls, list):
-            tool_calls = []
-        return {"content": content, "tool_calls": tool_calls, "usage": result.get("usage", {})}
-    try:
-        vectors = [item["embedding"] for item in result["data"]]
-    except (KeyError, TypeError):
-        raise RuntimeError(f"上游返回结构异常：{json.dumps(result, ensure_ascii=False)[:300]}")
-    return {"vectors": vectors}
+from ai_providers import AIProxyError, proxy_ai  # noqa: E402
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -390,7 +286,9 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(cfg, dict):
                 return self.send_json({"error": "config 必须是对象"}, 400)
             # 保证关键字段结构完整
-            cfg.setdefault("ai", DEFAULT_CONFIG["ai"])
+            ai_cfg = dict(DEFAULT_CONFIG["ai"])
+            ai_cfg.update(cfg.get("ai") or {})
+            cfg["ai"] = ai_cfg
             cfg.setdefault("similarity", DEFAULT_CONFIG["similarity"])
             cfg.setdefault("notes", DEFAULT_CONFIG["notes"])
             cfg.setdefault("import", DEFAULT_CONFIG["import"])
@@ -403,23 +301,20 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/upload":
             return self.handle_upload(data)
 
-        if path == "/api/ai/chat":
+        if path in ("/api/ai/chat", "/api/ai/embed"):
+            kind = "chat" if path.endswith("chat") else "embed"
             try:
                 cfg = load_json(CONFIG_PATH, DEFAULT_CONFIG)
-                return self.send_json(proxy_ai(data, cfg, "chat"))
-            except RuntimeError as e:
-                return self.send_json({"error": str(e)}, 502)
+                return self.send_json(proxy_ai(data, cfg, kind))
+            except AIProxyError as e:
+                return self.send_json({
+                    "error": e.message, "code": e.code, "status": e.status, "retryable": e.retryable,
+                }, e.status)
             except Exception as e:  # noqa: BLE001
-                return self.send_json({"error": f"代理异常：{e}"}, 500)
-
-        if path == "/api/ai/embed":
-            try:
-                cfg = load_json(CONFIG_PATH, DEFAULT_CONFIG)
-                return self.send_json(proxy_ai(data, cfg, "embed"))
-            except RuntimeError as e:
-                return self.send_json({"error": str(e)}, 502)
-            except Exception as e:  # noqa: BLE001
-                return self.send_json({"error": f"代理异常：{e}"}, 500)
+                return self.send_json({
+                    "error": f"代理内部异常：{type(e).__name__}: {str(e)[:200]}",
+                    "code": "proxy_error", "status": 500, "retryable": False,
+                }, 500)
 
         return self.send_json({"error": f"未知接口 {path}"}, 404)
 
