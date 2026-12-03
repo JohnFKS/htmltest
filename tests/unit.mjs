@@ -638,8 +638,13 @@ test('背题模式：独立标签 / 答案直接展开 / 遮住自测 / 已背�
   }
   assert.ok(src.includes('参考答案与解析'), '背题应直接展示答案与解析');
   assert.ok(src.includes('if (st.tab !== \'recite\') return;'), '切题快捷键应仅在背题页生效');
+  assert.ok(src.includes("if (this.state.tab !== 'practice') return;"), '练习页也应支持 ← → 切题');
   const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-  for (const sel of ['.recite-card.hide-answer .recite-answer', '.recite-options li.is-answer', '.note-title-input', '.note-item-title']) {
+  for (const sel of [
+    '.recite-card.hide-answer .recite-answer',
+    '.recite-card.hide-answer .recite-options li.is-answer',
+    '.recite-options li.is-answer', '.note-title-input', '.note-item-title',
+  ]) {
     assert.ok(css.includes(sel), `样式缺少 ${sel}`);
   }
   const notes = readFileSync(path.join(ROOT, 'js/views/notes.js'), 'utf8');

@@ -803,6 +803,7 @@ Views.quiz = {
           <span style="flex:1"></span>
           <button class="btn btn-ghost btn-sm" id="q-prev" ${index <= 0 ? 'disabled' : ''}>← 上一题</button>
           <button class="btn btn-ghost btn-sm" id="q-next" ${index >= bank.questions.length - 1 ? 'disabled' : ''}>下一题 →</button>
+          <span class="muted small" style="margin-left:6px">← → 键切题</span>
         </div>
         ${this.questionEditBarHtml()}
         <div data-qmode="doing">
@@ -923,6 +924,24 @@ Views.quiz = {
     this.renderTagRow(mainEl.querySelector('#tag-row'), [], q, draft);
     this.renderRecords(mainEl.querySelector('#records-area'), q);
     this.bindQuestionEdit({ mainEl, bank, q, index, onSaved: () => App.route('quiz') });
+
+    // ← → 切题；作答输入框内与编辑模式内不拦截
+    const onKey = e => {
+      if (this.state.tab !== 'practice') return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
+      if (mainEl.querySelector('#q-edit-wrap')?.hidden === false) return;
+      if (e.key === 'ArrowLeft' && index > 0) {
+        e.preventDefault(); this.state.qIndex = index - 1; App.route('quiz');
+      } else if (e.key === 'ArrowRight' && index < bank.questions.length - 1) {
+        e.preventDefault(); this.state.qIndex = index + 1; App.route('quiz');
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    const toolbarCleanup = this._toolbarCleanup;
+    this._toolbarCleanup = () => {
+      document.removeEventListener('keydown', onKey);
+      toolbarCleanup?.();
+    };
   },
 
   // ---------- 作答区（三 tab：文本/手写/照片） ----------

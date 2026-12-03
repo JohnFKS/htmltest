@@ -828,6 +828,8 @@ button.folder-item { width: 100%; }
 .recite-answer .q-analysis:first-of-type { margin-top: 4px; }
 .recite-card.hide-answer .recite-answer { display: none; }
 .recite-card.hide-answer .recite-answer-mark { visibility: hidden; }
+/* 遮住答案时正确选项也不高亮，避免从颜色看出答案 */
+.recite-card.hide-answer .recite-options li.is-answer { color: var(--ink); font-weight: normal; }
 .answer-tabs { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
 .answer-tabs-head { display: flex; border-bottom: 1px solid var(--line); background: var(--surface-2); }
 .answer-tabs-head .atab { padding: 9px 18px; border: none; background: none; cursor: pointer; font-size: 13.5px; color: var(--ink-2); border-bottom: 2px solid transparent; font-family: var(--font); }
