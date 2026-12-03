@@ -129,6 +129,12 @@ window.LocalBankParser = (() => {
 Views.quiz = {
   state: { tab: 'practice', bankId: null, qIndex: 0, reciteBankId: null, reciteIndex: 0, reciteHide: false, reciteUnseenOnly: false },
 
+  // 离开刷题页时释放富文本工具栏 / 快捷键等全局监听
+  _cleanup() {
+    this._toolbarCleanup?.();
+    this._toolbarCleanup = null;
+  },
+
   render(container) {
     const st = this.state;
     if (!st.bankId) st.bankId = Store.coll('banks')[0]?.id || null;
@@ -201,6 +207,112 @@ Views.quiz = {
       id: oldQuestions[i]?.id || U.uid('q'),
       type: oldQuestions[i]?.type || q.type,
     }));
+  },
+
+  // ================= 练习 / 背题共用的「做题 ⇄ 编辑」模式 =================
+  questionEditBarHtml() {
+    return `<div class="q-mode-bar">
+      <button class="btn btn-sm" id="qe-edit">✎ 编辑本题</button>
+      <button class="btn btn-sm btn-primary" id="qe-save" hidden>💾 保存并回到做题</button>
+      <button class="btn btn-sm btn-ghost" id="qe-cancel" hidden>↩ 取消</button>
+      <span class="muted small" id="qe-status">做题模式 · 点「编辑本题」可直接修改题目内容</span>
+    </div>`;
+  },
+
+  questionEditorHtml() {
+    return `<div class="q-edit-wrap" id="q-edit-wrap" hidden>
+      <div class="field-hint">与笔记共用同一套富文本工具栏。按「题号. 题干 / A. 选项 / 答案： / 解析： / 知识点：」分段编辑，保存后自动解析回题目字段，格式一并保留。</div>
+      <div class="editor-toolbar question-toolbar" id="q-toolbar"></div>
+      <div class="editor-area rich question-editor" id="q-editor" contenteditable="false" data-ph="1. 题干…&#10;A. 选项…&#10;答案：A&#10;解析：…"></div>
+    </div>`;
+  },
+
+  // 把单道题渲染成可富文本编辑的分段结构（保留题干/选项/答案/解析里的 HTML 格式）
+  questionContentHtml(q, index) {
+    const num = q.number || index + 1;
+    const rich = html => Sanitize.html(html || '');
+    const opts = (q.options || []).map((o, i) => {
+      const text = String(o).replace(/^\s*[A-Ka-k]\s*[.、．)）]\s*/, '');
+      return `<p><b>${String.fromCharCode(65 + i)}.</b> <span class="qf-opt">${rich(text)}</span></p>`;
+    }).join('');
+    return `<p><b>${U.esc(String(num))}.</b> <span class="qf-stem">${rich(q.stem)}</span></p>`
+      + opts
+      + `<p><b>答案：</b><span class="qf-ans">${rich(q.answer)}</span></p>`
+      + `<p><b>解析：</b><span class="qf-ana">${rich(q.analysis)}</span></p>`
+      + `<p><b>知识点：</b><span class="qf-knw">${U.esc(q.knowledge || '')}</span></p>`;
+  },
+
+  // 从编辑区解析回题目字段：优先读带 class 的 span 以保留富文本，用户改坏结构时按纯文本兜底
+  parseQuestionEditor(editor, q) {
+    const textOf = el => (U.stripHtml(el.innerHTML) || '').replace(/\u00a0/g, ' ').trim();
+    const value = (el, cls, plain) => {
+      const span = el.querySelector(`.${cls}`);
+      return span ? Sanitize.html(span.innerHTML) : U.esc(plain);
+    };
+    const out = { stem: '', options: [], answer: '', analysis: '', knowledge: '' };
+    for (const el of [...editor.children]) {
+      const t = textOf(el);
+      if (!t) continue;
+      let m = t.match(/^\s*(\d{1,3})\s*[.、．)）]\s*([\s\S]*)$/);
+      if (m && !out.stem && !out.options.length) { out.stem = value(el, 'qf-stem', m[2]); continue; }
+      m = t.match(/^\s*\(?([A-Ka-k])\s*[.、．)）]\s*([\s\S]*)$/);
+      if (m) { out.options.push(`${m[1].toUpperCase()}. ${value(el, 'qf-opt', m[2])}`); continue; }
+      if (/^答案\s*[:：]?/.test(t)) { out.answer = value(el, 'qf-ans', t.replace(/^答案\s*[:：]?\s*/, '')); continue; }
+      if (/^解析\s*[:：]?/.test(t)) { out.analysis = value(el, 'qf-ana', t.replace(/^解析\s*[:：]?\s*/, '')); continue; }
+      if (/^知识点\s*[:：]?/.test(t)) { out.knowledge = value(el, 'qf-knw', t.replace(/^知识点\s*[:：]?\s*/, '')); continue; }
+      out.stem += (out.stem ? '<br>' : '') + U.esc(t); // 无标记的普通行并入题干
+    }
+    if (!U.stripHtml(out.stem)) return null;
+    out.type = inferQuestionType({ ...q, ...out });
+    return out;
+  },
+
+  // 绑定模式切换；onSaved 保存后回调（由调用方重渲染）
+  bindQuestionEdit({ mainEl, bank, q, index, onSaved }) {
+    const editBtn = mainEl.querySelector('#qe-edit');
+    const saveBtn = mainEl.querySelector('#qe-save');
+    const cancelBtn = mainEl.querySelector('#qe-cancel');
+    const statusEl = mainEl.querySelector('#qe-status');
+    const wrap = mainEl.querySelector('#q-edit-wrap');
+    const toolbar = mainEl.querySelector('#q-toolbar');
+    const editor = mainEl.querySelector('#q-editor');
+    const doing = mainEl.querySelector('[data-qmode="doing"]');
+    if (!editBtn || !editor || !doing) return;
+    let editing = false, dirty = false, cleanup = null;
+    const markDirty = () => { dirty = true; if (statusEl) statusEl.textContent = '有未保存的修改（保存后同步到题库）'; };
+    const setMode = on => {
+      editing = on;
+      editBtn.hidden = on; saveBtn.hidden = !on; cancelBtn.hidden = !on;
+      wrap.hidden = !on; doing.hidden = on;
+      editor.contentEditable = on ? 'true' : 'false';
+      statusEl.textContent = on ? '编辑模式 · 改完记得保存' : '做题模式 · 点「编辑本题」可直接修改题目内容';
+      if (!on && cleanup) { cleanup(); cleanup = null; }
+    };
+    editBtn.onclick = () => {
+      editor.innerHTML = this.questionContentHtml(q, index);
+      Ktx.renderMath(editor);
+      if (!cleanup) cleanup = Views.notes.buildToolbar(toolbar, editor, markDirty);
+      dirty = false;
+      setMode(true);
+      editor.focus();
+    };
+    cancelBtn.onclick = async () => {
+      if (dirty && !await UI.confirm('放弃本次编辑的修改？')) return;
+      setMode(false);
+    };
+    saveBtn.onclick = () => {
+      const parsed = this.parseQuestionEditor(editor, q);
+      if (!parsed) return UI.toast('未识别到有效题目：请保留「题号. 题干」这一行', 'warn');
+      const questions = (bank.questions || []).slice();
+      questions[index] = { ...q, ...parsed, id: q.id, type: q.type, updatedAt: U.now() };
+      Store.update('banks', bank.id, { questions, updatedAt: U.now() });
+      Store.save();
+      setMode(false);
+      UI.toast('题目已更新，已回到做题模式', 'success');
+      onSaved?.();
+    };
+    const prevCleanup = this._toolbarCleanup;
+    this._toolbarCleanup = () => { cleanup?.(); prevCleanup?.(); };
   },
 
   renderManage(panel) {
@@ -692,6 +804,8 @@ Views.quiz = {
           <button class="btn btn-ghost btn-sm" id="q-prev" ${index <= 0 ? 'disabled' : ''}>← 上一题</button>
           <button class="btn btn-ghost btn-sm" id="q-next" ${index >= bank.questions.length - 1 ? 'disabled' : ''}>下一题 →</button>
         </div>
+        ${this.questionEditBarHtml()}
+        <div data-qmode="doing">
         <div class="q-stem rich">${Sanitize.html(MD.toHtml(q.stem))}</div>
         ${q.options?.length ? `<ul class="q-options ${objective ? 'q-options-clickable' : ''}">${q.options.map((o, k) => {
           const letter = String.fromCharCode(65 + k);
@@ -721,6 +835,8 @@ Views.quiz = {
         </div>
         <div id="tag-row" style="margin-top:10px"></div>
         <div id="records-area"></div>
+        </div>
+        ${this.questionEditorHtml()}
       </div>`;
 
     mainEl.querySelector('#q-prev').onclick = () => { this.state.qIndex = Math.max(0, index - 1); App.route('quiz'); };
@@ -806,6 +922,7 @@ Views.quiz = {
 
     this.renderTagRow(mainEl.querySelector('#tag-row'), [], q, draft);
     this.renderRecords(mainEl.querySelector('#records-area'), q);
+    this.bindQuestionEdit({ mainEl, bank, q, index, onSaved: () => App.route('quiz') });
   },
 
   // ---------- 作答区（三 tab：文本/手写/照片） ----------
@@ -1057,7 +1174,10 @@ Views.quiz = {
           <span>${marks[qq.id] ? '✅' : ''}</span>
         </div>`).join('') || '<div class="muted small" style="padding:6px 2px">没有待背的题目</div>';
       navEl.querySelectorAll('.quiz-nav-item').forEach(el => el.onclick = () => { st.reciteIndex = +el.dataset.i; rerender(); });
-      this.renderReciteQuestion(panel.querySelector('#rc-main'), bank, shown[st.reciteIndex] || null, st.reciteIndex, { shown, total, done, marks, rerender });
+      this.renderReciteQuestion(panel.querySelector('#rc-main'), bank, shown[st.reciteIndex] || null, st.reciteIndex, {
+        shown, total, done, marks, rerender,
+        bankIndex: all.indexOf(shown[st.reciteIndex]),
+      });
     } else {
       panel.querySelector('#rc-main').innerHTML = UI.emptyState('该文件夹暂无题库', '<div style="margin-top:12px">切到其他文件夹，或到「题库导入」新建题库后移动进来</div>');
     }
@@ -1068,7 +1188,7 @@ Views.quiz = {
       mainEl.innerHTML = UI.emptyState('没有待背的题目', '<div style="margin-top:12px">取消「仅看未背」或换个题库继续背题</div>');
       return;
     }
-    const { shown, total, done, marks, rerender } = ctx;
+    const { shown, total, done, marks, rerender, bankIndex } = ctx;
     const st = this.state;
     const type = inferQuestionType(q);
     const objective = type !== 'essay' && (q.options || []).length > 0;
@@ -1086,6 +1206,8 @@ Views.quiz = {
           <button class="btn btn-ghost btn-sm" id="rc-prev" ${index <= 0 ? 'disabled' : ''}>← 上一题</button>
           <button class="btn btn-ghost btn-sm" id="rc-next" ${index >= shown.length - 1 ? 'disabled' : ''}>下一题 →</button>
         </div>
+        ${this.questionEditBarHtml()}
+        <div data-qmode="doing">
         <div class="recite-actions">
           <button class="btn btn-sm" id="rc-toggle">${st.reciteHide ? '👁 显示答案' : '🙈 遮住答案'}</button>
           <button class="btn btn-sm" id="rc-mark">${marks[q.id] ? '↩ 取消已背' : '✅ 标记已背'}</button>
@@ -1104,6 +1226,8 @@ Views.quiz = {
           ${q.analysis ? `<div class="q-analysis" style="border-left-color:var(--tpl)"><b>解析：</b>${Sanitize.html(MD.toHtml(q.analysis))}</div>` : ''}
           ${q.knowledge ? `<div class="small" style="margin-top:8px"><span class="chip chip-tag">知识点</span> ${U.esc(q.knowledge)}</div>` : ''}
         </div>
+        </div>
+        ${this.questionEditorHtml()}
       </div>`;
 
     mainEl.querySelector('#rc-prev').onclick = () => go(index - 1);
@@ -1127,17 +1251,23 @@ Views.quiz = {
     };
     Ktx.renderMath(mainEl.querySelector('.q-stem'));
     Ktx.renderMath(mainEl.querySelector('#rc-answer-block'));
+    this.bindQuestionEdit({ mainEl, bank, q, index: bankIndex, onSaved: rerender });
 
-    // ← → 切题、空格遮住/显示；输入控件内不拦截
+    // ← → 切题、空格遮住/显示；输入控件与编辑模式内不拦截
     const onKey = e => {
       if (st.tab !== 'recite') return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
+      if (mainEl.querySelector('#q-edit-wrap')?.hidden === false) return;
       if (e.key === 'ArrowLeft' && index > 0) { e.preventDefault(); go(index - 1); }
       else if (e.key === 'ArrowRight' && index < shown.length - 1) { e.preventDefault(); go(index + 1); }
       else if (e.key === ' ') { e.preventDefault(); mainEl.querySelector('#rc-toggle')?.click(); }
     };
     document.addEventListener('keydown', onKey);
-    this._toolbarCleanup = () => document.removeEventListener('keydown', onKey);
+    const toolbarCleanup = this._toolbarCleanup;
+    this._toolbarCleanup = () => {
+      document.removeEventListener('keydown', onKey);
+      toolbarCleanup?.();
+    };
   },
 
   // ================= 模拟考试 =================

@@ -761,6 +761,17 @@ button.folder-item { width: 100%; }
 .quiz-nav-item:hover { background: var(--surface-2); }
 .quiz-nav-item.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
 .q-card { padding: 20px 24px; }
+/* 练习 / 背题：做题 ⇄ 编辑 模式切换（复用笔记富文本工具栏） */
+.q-mode-bar {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  margin: 10px 0 12px; padding: 8px 10px; border: 1px dashed var(--line-2);
+  border-radius: var(--radius-sm); background: var(--surface-2);
+}
+.q-mode-bar .muted { margin-left: auto; }
+.q-mode-bar button[hidden], .q-edit-wrap[hidden], [data-qmode="doing"][hidden] { display: none !important; }
+.q-edit-wrap .field-hint { margin: 0 0 6px; }
+.question-toolbar { margin: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.question-editor { height: min(46vh, 520px); border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
 /* 题库管理：左侧题库列表 + 右侧笔记同款富文本编辑器 */
 .quiz-manage-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 10px; align-items: start; }
 .bank-manage-list { padding: 12px; display: flex; flex-direction: column; gap: 4px; max-height: 78vh; overflow-y: auto; }

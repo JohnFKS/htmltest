@@ -646,6 +646,23 @@ test('背题模式：独立标签 / 答案直接展开 / 遮住自测 / 已背�
   assert.ok(notes.includes('bindScrollableTitle') && notes.includes("el.addEventListener('wheel'"), '笔记标题应支持滚轮横向滚动');
 });
 
+test('练习 / 背题：做题与编辑模式切换、复用笔记富文本工具栏（源码契约）', () => {
+  const src = readFileSync(path.join(ROOT, 'js/views/quiz.js'), 'utf8');
+  for (const s of [
+    'questionEditBarHtml', 'questionEditorHtml', 'questionContentHtml', 'parseQuestionEditor',
+    'bindQuestionEdit', 'Views.notes.buildToolbar(toolbar, editor, markDirty)',
+    'id="qe-edit"', 'id="qe-save"', 'id="qe-cancel"', 'id="q-toolbar"', 'id="q-editor"', 'data-qmode="doing"',
+  ]) {
+    assert.ok(src.includes(s), `做题/编辑模式缺少 ${s}`);
+  }
+  assert.ok(src.includes('editor.contentEditable = on ? \'true\' : \'false\''), '切换模式应同步切换编辑区可编辑状态');
+  assert.ok(src.includes('questions[index] = { ...q, ...parsed, id: q.id, type: q.type'), '保存应只替换当前题目且保留 ID/题型');
+  const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  for (const sel of ['.q-mode-bar', '.question-toolbar', '.question-editor', '[data-qmode="doing"][hidden]']) {
+    assert.ok(css.includes(sel), `样式缺少 ${sel}`);
+  }
+});
+
 test('文件夹：三类内容目录树 CRUD、移动校验与删除保留内容', () => {
   const prev = { U: globalThis.U, Store: globalThis.Store, Icon: globalThis.Icon, UI: globalThis.UI };
   const db = { folders: [], notes: [], banks: [], cards: [] };
