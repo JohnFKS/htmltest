@@ -329,10 +329,10 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 .note-item:hover { background: var(--surface-2); }
 .note-item.active { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow); }
 .note-item.is-pinned { background: rgba(189, 139, 63, .05); }
-/* 长标题可滚动：默认隐藏滚动条，悬浮时滚轮横向滚动 / 自动来回滚动（见 notes.js） */
+/* 长标题可滚动：不设 text-overflow，滚动到底可见完整标题；悬浮时滚轮横向滚动 / 自动来回滚动（见 notes.js） */
 .note-item-title {
   font-weight: 600; font-size: 14px; white-space: nowrap; overflow-x: auto; overflow-y: hidden;
-  text-overflow: ellipsis; padding-right: 106px; scrollbar-width: none;
+  padding-right: 106px; scrollbar-width: none;
 }
 .note-item-title::-webkit-scrollbar { display: none; }
 .note-pin-mark { display: inline-flex; vertical-align: -2px; margin-right: 4px; color: var(--gold); }
@@ -375,7 +375,7 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 .note-title-input {
   flex: 1 1 200px; min-width: 200px; font-size: 17px; font-weight: 700; padding: 8px 12px;
   border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink);
-  font-family: var(--font); text-overflow: ellipsis; overflow-x: auto; scrollbar-width: thin;
+  font-family: var(--font); overflow-x: auto; scrollbar-width: thin; /* 不用 text-overflow，保证滚动后能看到完整标题 */
 }
 .note-title-input::-webkit-scrollbar { height: 4px; }
 .note-title-input::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
