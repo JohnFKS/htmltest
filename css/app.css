@@ -329,7 +329,12 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 .note-item:hover { background: var(--surface-2); }
 .note-item.active { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow); }
 .note-item.is-pinned { background: rgba(189, 139, 63, .05); }
-.note-item-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 106px; }
+/* 长标题可滚动：默认隐藏滚动条，悬浮时滚轮横向滚动 / 自动来回滚动（见 notes.js） */
+.note-item-title {
+  font-weight: 600; font-size: 14px; white-space: nowrap; overflow-x: auto; overflow-y: hidden;
+  text-overflow: ellipsis; padding-right: 106px; scrollbar-width: none;
+}
+.note-item-title::-webkit-scrollbar { display: none; }
 .note-pin-mark { display: inline-flex; vertical-align: -2px; margin-right: 4px; color: var(--gold); }
 .note-item-sub { color: var(--ink-3); font-size: 12px; margin-top: 2px; }
 .notes-editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
@@ -370,8 +375,10 @@ body.pane-resizing, body.pane-resizing * { cursor: col-resize !important; user-s
 .note-title-input {
   flex: 1 1 200px; min-width: 200px; font-size: 17px; font-weight: 700; padding: 8px 12px;
   border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink);
-  font-family: var(--font); text-overflow: ellipsis;
+  font-family: var(--font); text-overflow: ellipsis; overflow-x: auto; scrollbar-width: thin;
 }
+.note-title-input::-webkit-scrollbar { height: 4px; }
+.note-title-input::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
 .note-title-input:hover, .note-title-input:focus { border-color: var(--line-2); background: var(--surface); outline: none; }
 
 /* ============================================================
@@ -797,6 +804,19 @@ button.folder-item { width: 100%; }
 .scratchpad .textarea { min-height: 72px; font-size: 13.5px; }
 .scratch-report { margin-top: 5px; padding: 8px 10px; border-left: 3px solid var(--tpl); background: var(--surface-2); white-space: pre-wrap; }
 .q-analysis { margin-top: 12px; padding: 10px 14px; background: var(--surface-2); border-radius: var(--radius-sm); border-left: 3px solid var(--gold); font-size: 14px; }
+/* 背题模式：答案/解析直接展开，可一键遮住自测；正确选项高亮 */
+.recite-card .recite-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 12px; }
+.recite-card .recite-options li { position: relative; }
+.recite-card .recite-options li.is-answer { color: var(--good); font-weight: 600; }
+.recite-answer-mark { display: inline-block; margin-left: 8px; color: var(--good); font-weight: 700; }
+.recite-answer {
+  margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.recite-answer-title { font-size: 13px; font-weight: 700; color: var(--primary); margin-bottom: 6px; }
+.recite-answer .q-analysis:first-of-type { margin-top: 4px; }
+.recite-card.hide-answer .recite-answer { display: none; }
+.recite-card.hide-answer .recite-answer-mark { visibility: hidden; }
 .answer-tabs { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
 .answer-tabs-head { display: flex; border-bottom: 1px solid var(--line); background: var(--surface-2); }
 .answer-tabs-head .atab { padding: 9px 18px; border: none; background: none; cursor: pointer; font-size: 13.5px; color: var(--ink-2); border-bottom: 2px solid transparent; font-family: var(--font); }

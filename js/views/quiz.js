@@ -127,7 +127,7 @@ window.LocalBankParser = (() => {
 
 // ---------- 刷题视图 ----------
 Views.quiz = {
-  state: { tab: 'practice', bankId: null, qIndex: 0 },
+  state: { tab: 'practice', bankId: null, qIndex: 0, reciteBankId: null, reciteIndex: 0, reciteHide: false, reciteUnseenOnly: false },
 
   render(container) {
     const st = this.state;
@@ -135,6 +135,7 @@ Views.quiz = {
     container.innerHTML = `
       <div class="tabs" id="quiz-tabs">
         <button class="tab ${st.tab === 'practice' ? 'active' : ''}" data-name="practice">📝 练习</button>
+        <button class="tab ${st.tab === 'recite' ? 'active' : ''}" data-name="recite">🧠 背题</button>
         <button class="tab ${st.tab === 'exam' ? 'active' : ''}" data-name="exam">🎯 模拟考试</button>
         <button class="tab ${st.tab === 'manage' ? 'active' : ''}" data-name="manage">🗂 题库管理</button>
         <button class="tab ${st.tab === 'import' ? 'active' : ''}" data-name="import">📥 题库导入</button>
@@ -152,10 +153,12 @@ Views.quiz = {
     this._toolbarCleanup?.();
     this._toolbarCleanup = null;
     body.innerHTML = `<div class="tab-panel ${st.tab === 'practice' ? 'active' : ''}" data-name="practice" id="panel-practice"></div>
+                      <div class="tab-panel ${st.tab === 'recite' ? 'active' : ''}" data-name="recite" id="panel-recite"></div>
                       <div class="tab-panel ${st.tab === 'exam' ? 'active' : ''}" data-name="exam" id="panel-exam"></div>
                       <div class="tab-panel ${st.tab === 'manage' ? 'active' : ''}" data-name="manage" id="panel-manage"></div>
                       <div class="tab-panel ${st.tab === 'import' ? 'active' : ''}" data-name="import" id="panel-import"></div>`;
     if (st.tab === 'practice') this.renderPractice(body.querySelector('#panel-practice'));
+    else if (st.tab === 'recite') this.renderRecite(body.querySelector('#panel-recite'));
     else if (st.tab === 'exam') this.renderExam(body.querySelector('#panel-exam'));
     else if (st.tab === 'manage') this.renderManage(body.querySelector('#panel-manage'));
     else this.renderImport(body.querySelector('#panel-import'));
@@ -983,6 +986,160 @@ Views.quiz = {
       }
     });
   },
+  // ================= 背题模式：直接展示题干 + 答案 + 解析，适合快速记忆 =================
+  reciteMarks() {
+    try { return JSON.parse(localStorage.getItem('zhixue.recite.marks') || '{}') || {}; }
+    catch (e) { return {}; }
+  },
+
+  saveReciteMarks(marks) {
+    try { localStorage.setItem('zhixue.recite.marks', JSON.stringify(marks)); } catch (e) { /* 隐私模式忽略 */ }
+  },
+
+  renderRecite(panel) {
+    const banks = Store.coll('banks');
+    const st = this.state;
+    st.reciteFolderId = st.reciteFolderId || null;
+    st.reciteHide = !!st.reciteHide;
+    st.reciteUnseenOnly = !!st.reciteUnseenOnly;
+    if (!banks.length) {
+      panel.innerHTML = UI.emptyState('还没有题库，先去「题库导入」加一个吧', '<div style="margin-top:12px"><button class="btn btn-primary" id="rc-go-import">去导入题库</button></div>');
+      panel.querySelector('#rc-go-import').onclick = () => { st.tab = 'import'; App.route('quiz'); };
+      return;
+    }
+    // 与练习页共用文件夹 / 题库选择习惯，但背题进度独立
+    const folderBanks = st.reciteFolderId ? banks.filter(b => (b.folderId || null) === st.reciteFolderId) : banks;
+    const bank = folderBanks.find(b => b.id === st.reciteBankId) || folderBanks[0] || null;
+    st.reciteBankId = bank?.id || null;
+    const marks = this.reciteMarks();
+    const all = bank?.questions || [];
+    const shown = st.reciteUnseenOnly ? all.filter(q => !marks[q.id]) : all;
+    st.reciteIndex = shown.length ? Math.max(0, Math.min(st.reciteIndex, shown.length - 1)) : 0;
+    const total = all.length;
+    const done = all.filter(x => marks[x.id]).length;
+    const rerender = () => this.renderTab(panel.closest('#quiz-body') || panel.parentElement);
+
+    panel.innerHTML = `
+      <div class="quiz-layout recite-layout">
+        <div class="quiz-side" data-pane="side">
+          <div class="card" style="padding:12px">
+            <div id="rc-folders" class="folder-tree"></div>
+            <div class="field-label" style="margin-top:8px">题库</div>
+            ${bank ? `<select class="select" id="rc-bank-select">${Folders.selectOptions(folderBanks, bank.id, b => `${b.name}（${b.questions.length}）`)}</select>`
+              : '<div class="field-hint">该文件夹暂无题库</div>'}
+            <div style="margin-top:10px">
+              <label class="checkbox-row"><input type="checkbox" id="rc-unseen" ${st.reciteUnseenOnly ? 'checked' : ''}><span>仅看未背</span></label>
+              <div class="small muted">已背 <b style="color:var(--good)">${done}</b> / ${total}</div>
+            </div>
+            <div class="field-hint" style="margin-top:6px">滚轮或 ← → 键切题；答案默认展开，可一键遮住自测。</div>
+            <div id="rc-nav" style="margin-top:10px;max-height:46vh;overflow-y:auto"></div>
+          </div>
+        </div>
+        <div id="rc-main" data-pane="main"></div>
+      </div>`;
+    Panes.bind(panel.querySelector('.recite-layout'), { key: 'quiz-recite', initial: 250, min: 180, max: 380 });
+
+    const foldersEl = panel.querySelector('#rc-folders');
+    const renderFoldersR = () => { foldersEl.innerHTML = Folders.treeHtml('bank', st.reciteFolderId, { newFolder: true }); };
+    Folders.bind(foldersEl, {
+      scope: 'bank',
+      getActive: () => st.reciteFolderId,
+      onChange: next => { st.reciteFolderId = next; st.reciteBankId = null; st.reciteIndex = 0; rerender(); },
+    });
+    renderFoldersR();
+    if (bank) {
+      panel.querySelector('#rc-bank-select').onchange = e => { st.reciteBankId = e.target.value; st.reciteIndex = 0; rerender(); };
+      panel.querySelector('#rc-unseen').onchange = e => { st.reciteUnseenOnly = e.target.checked; st.reciteIndex = 0; rerender(); };
+      const navEl = panel.querySelector('#rc-nav');
+      navEl.innerHTML = shown.map((qq, i) => `
+        <div class="quiz-nav-item ${i === st.reciteIndex ? 'active' : ''}" data-i="${i}">
+          <span>${U.esc(qq.number || i + 1)}. ${U.esc(U.stripHtml(qq.stem).replaceAll(/[$\\{}\[\]]/g, '').slice(0, 14))}</span>
+          <span>${marks[qq.id] ? '✅' : ''}</span>
+        </div>`).join('') || '<div class="muted small" style="padding:6px 2px">没有待背的题目</div>';
+      navEl.querySelectorAll('.quiz-nav-item').forEach(el => el.onclick = () => { st.reciteIndex = +el.dataset.i; rerender(); });
+      this.renderReciteQuestion(panel.querySelector('#rc-main'), bank, shown[st.reciteIndex] || null, st.reciteIndex, { shown, total, done, marks, rerender });
+    } else {
+      panel.querySelector('#rc-main').innerHTML = UI.emptyState('该文件夹暂无题库', '<div style="margin-top:12px">切到其他文件夹，或到「题库导入」新建题库后移动进来</div>');
+    }
+  },
+
+  renderReciteQuestion(mainEl, bank, q, index, ctx) {
+    if (!q) {
+      mainEl.innerHTML = UI.emptyState('没有待背的题目', '<div style="margin-top:12px">取消「仅看未背」或换个题库继续背题</div>');
+      return;
+    }
+    const { shown, total, done, marks, rerender } = ctx;
+    const st = this.state;
+    const type = inferQuestionType(q);
+    const objective = type !== 'essay' && (q.options || []).length > 0;
+    const official = judgeAnswerLetter(String(q.answer || '').trim()) || answerLetters(q.answer);
+    const go = i => { st.reciteIndex = Math.max(0, Math.min(i, shown.length - 1)); rerender(); };
+    mainEl.innerHTML = `
+      <div class="card q-card recite-card ${st.reciteHide ? 'hide-answer' : ''}">
+        <div class="q-meta">
+          <span class="chip">第 ${U.esc(q.number || index + 1)} 题 / 共 ${total} 题</span>
+          <span class="chip chip-type">${QUIZ_TYPE_LABELS[type]}</span>
+          ${q.chapter ? `<span class="chip">${U.esc(q.chapter)}</span>` : ''}
+          ${q.knowledge ? `<span class="chip chip-tag">${U.esc(q.knowledge)}</span>` : ''}
+          <span class="chip" id="rc-done">已背 ${done} / ${total}</span>
+          <span style="flex:1"></span>
+          <button class="btn btn-ghost btn-sm" id="rc-prev" ${index <= 0 ? 'disabled' : ''}>← 上一题</button>
+          <button class="btn btn-ghost btn-sm" id="rc-next" ${index >= shown.length - 1 ? 'disabled' : ''}>下一题 →</button>
+        </div>
+        <div class="recite-actions">
+          <button class="btn btn-sm" id="rc-toggle">${st.reciteHide ? '👁 显示答案' : '🙈 遮住答案'}</button>
+          <button class="btn btn-sm" id="rc-mark">${marks[q.id] ? '↩ 取消已背' : '✅ 标记已背'}</button>
+          <button class="btn btn-ghost btn-sm" id="rc-practice">✏️ 去做这道题</button>
+          <span class="muted small">← → 键切换 · 空格键遮住/显示答案</span>
+        </div>
+        <div class="q-stem rich">${Sanitize.html(MD.toHtml(q.stem))}</div>
+        ${q.options?.length ? `<ul class="q-options ${objective ? 'recite-options' : ''}">${q.options.map((o, k) => {
+          const letter = String.fromCharCode(65 + k);
+          const right = official.includes(letter);
+          return `<li class="${right ? 'is-answer' : ''}">${Sanitize.html(MD.toHtml(o))}${right ? '<span class="recite-answer-mark">✓</span>' : ''}</li>`;
+        }).join('')}</ul>` : ''}
+        <div id="rc-answer-block" class="recite-answer">
+          <div class="recite-answer-title">参考答案与解析</div>
+          ${q.answer ? `<div class="q-analysis"><b>参考答案：</b>${Sanitize.html(MD.toHtml(q.answer))}</div>` : '<div class="q-analysis muted">题库未提供参考答案</div>'}
+          ${q.analysis ? `<div class="q-analysis" style="border-left-color:var(--tpl)"><b>解析：</b>${Sanitize.html(MD.toHtml(q.analysis))}</div>` : ''}
+          ${q.knowledge ? `<div class="small" style="margin-top:8px"><span class="chip chip-tag">知识点</span> ${U.esc(q.knowledge)}</div>` : ''}
+        </div>
+      </div>`;
+
+    mainEl.querySelector('#rc-prev').onclick = () => go(index - 1);
+    mainEl.querySelector('#rc-next').onclick = () => go(index + 1);
+    mainEl.querySelector('#rc-toggle').onclick = e => {
+      st.reciteHide = !st.reciteHide;
+      const card = mainEl.querySelector('.recite-card');
+      card.classList.toggle('hide-answer', st.reciteHide);
+      e.target.textContent = st.reciteHide ? '👁 显示答案' : '🙈 遮住答案';
+    };
+    mainEl.querySelector('#rc-mark').onclick = () => {
+      if (marks[q.id]) delete marks[q.id]; else marks[q.id] = true;
+      this.saveReciteMarks(marks);
+      UI.toast(marks[q.id] ? '已标记「已背」' : '已取消「已背」', 'success');
+      rerender();
+    };
+    mainEl.querySelector('#rc-practice').onclick = () => {
+      st.bankId = bank.id;
+      st.qIndex = Math.max(0, bank.questions.findIndex(x => x.id === q.id));
+      st.tab = 'practice'; App.route('quiz');
+    };
+    Ktx.renderMath(mainEl.querySelector('.q-stem'));
+    Ktx.renderMath(mainEl.querySelector('#rc-answer-block'));
+
+    // ← → 切题、空格遮住/显示；输入控件内不拦截
+    const onKey = e => {
+      if (st.tab !== 'recite') return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
+      if (e.key === 'ArrowLeft' && index > 0) { e.preventDefault(); go(index - 1); }
+      else if (e.key === 'ArrowRight' && index < shown.length - 1) { e.preventDefault(); go(index + 1); }
+      else if (e.key === ' ') { e.preventDefault(); mainEl.querySelector('#rc-toggle')?.click(); }
+    };
+    document.addEventListener('keydown', onKey);
+    this._toolbarCleanup = () => document.removeEventListener('keydown', onKey);
+  },
+
   // ================= 模拟考试 =================
   renderExam(panel) {
     const banks = Store.coll('banks');

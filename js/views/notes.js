@@ -272,7 +272,7 @@ Views.notes = {
         <div class="notes-editor" data-pane="main">
           <div class="note-editor-top" id="note-editor-top">
             <div class="note-editor-head">
-              <input class="note-title-input" id="note-title" placeholder="笔记标题…">
+              <input class="note-title-input" id="note-title" placeholder="笔记标题…" title="" spellcheck="false">
               <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-side-toggle" title="折叠 / 展开笔记列表">${Icon.svg('list', 14)} 列表</button>
               <div class="note-menu-wrap">
                 <button class="btn btn-ghost btn-sm note-tool-toggle" id="note-head-toggle" title="更多笔记操作：置顶 / 跳转 / 导入 / 导出 / 目录">⋯ 操作</button>
@@ -342,6 +342,49 @@ Views.notes = {
     const searchEl = container.querySelector('#note-search');
     const editor = container.querySelector('#editor-area');
     const titleInput = container.querySelector('#note-title');
+
+    // ---------- 长标题滚动：滚轮横向滚动 + 悬浮自动滚动 + 原生提示 ----------
+    // 同一时刻最多一个自动滚动定时器，列表重绘时先停掉，避免游离节点上的定时器泄漏
+    let titleMarquee = null, titleMarqueeDir = 1;
+    const stopTitleMarquee = () => {
+      if (titleMarquee) { clearInterval(titleMarquee); titleMarquee = null; }
+      titleMarqueeDir = 1;
+    };
+    const syncTitleTip = el => {
+      if (!el) return;
+      el.title = el.tagName === 'INPUT' ? (el.value || '') : (el.textContent || '').trim();
+    };
+    const bindScrollableTitle = (el, autoScroll, verticalWheel = false) => {
+      if (!el) return;
+      syncTitleTip(el);
+      // 滚轮（横向为主，标题框也接受纵向）转为横向滚动，便于阅读被省略的长标题
+      el.addEventListener('wheel', e => {
+        if (el.scrollWidth <= el.clientWidth + 1) return;
+        const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+        if (autoScroll && !horizontal) return; // 列表里纵向滚轮留给列表本身滚动
+        const d = horizontal ? e.deltaX : e.deltaY;
+        if (!d) return;
+        e.preventDefault();
+        el.scrollLeft += d;
+        syncTitleTip(el);
+      }, { passive: false });
+      if (!autoScroll) return;
+      // 列表里的长标题悬浮后来回滚动，离开即归位
+      el.addEventListener('mouseenter', () => {
+        if (el.scrollWidth <= el.clientWidth + 1) return;
+        stopTitleMarquee();
+        el.scrollLeft = 0; titleMarqueeDir = 1;
+        titleMarquee = setInterval(() => {
+          if (el.scrollWidth <= el.clientWidth + 1) { stopTitleMarquee(); return; }
+          el.scrollLeft += titleMarqueeDir;
+          if (el.scrollLeft >= el.scrollWidth - el.clientWidth - 1) titleMarqueeDir = -1;
+          else if (el.scrollLeft <= 0) titleMarqueeDir = 1;
+        }, 24);
+      });
+      el.addEventListener('mouseleave', () => { stopTitleMarquee(); el.scrollLeft = 0; });
+    };
+    bindScrollableTitle(titleInput, false, true);
+    titleInput.addEventListener('input', () => syncTitleTip(titleInput));
 
     // ---------- 工具栏折叠 / 专注模式 / 更多操作菜单（本地记忆） ----------
     const topEl = container.querySelector('#note-editor-top');
@@ -638,14 +681,16 @@ Views.notes = {
         notes2 = pinFirst([...notes2]);
       }
       if (!notes2.length) { listEl.innerHTML = UI.emptyState(`没有匹配「${this._search}」的笔记`); return; }
+      stopTitleMarquee();
       listEl.innerHTML = notes2.map(n => `
         <div class="note-item ${n.id === this.currentId ? 'active' : ''} ${n.pinned ? 'is-pinned' : ''}" data-id="${n.id}">
-          <div class="note-item-title">${n.pinned ? `<span class="note-pin-mark" title="已置顶">${Icon.svg('pin', 12)}</span>` : ''}${this._highlight(n.title || '无标题', q)}</div>
+          <div class="note-item-title" title="${U.esc(n.title || '无标题')}">${n.pinned ? `<span class="note-pin-mark" title="已置顶">${Icon.svg('pin', 12)}</span>` : ''}${this._highlight(n.title || '无标题', q)}</div>
           <div class="note-item-sub">${this._folderId ? '' : (n.folderId ? `<span class="note-folder-tag">${Icon.svg('folder', 11)} ${U.esc(Folders.pathOf(n.folderId))}</span>` : '')}${U.fmt(n.updatedAt || n.createdAt)}</div>
           <button class="note-move" data-move="${n.id}" title="移动到文件夹">${Icon.svg('folder', 13)}</button>
           <button class="note-pin${n.pinned ? ' on' : ''}" data-pin="${n.id}" title="${n.pinned ? '取消置顶这篇笔记' : '置顶这篇笔记'}">${Icon.svg('pin', 13)}</button>
           <button class="note-del" data-del="${n.id}" title="删除这篇笔记">删除</button>
         </div>`).join('');
+      listEl.querySelectorAll('.note-item-title').forEach(el => bindScrollableTitle(el, true));
       listEl.querySelectorAll('.note-item').forEach(el => el.onclick = () => this.open(el.dataset.id, editor, titleInput));
       listEl.querySelectorAll('[data-pin]').forEach(btn => btn.onclick = e => {
         e.stopPropagation();
@@ -675,6 +720,7 @@ Views.notes = {
           this.currentId = null;
           editor.innerHTML = '<p></p>';
           titleInput.value = '';
+          syncTitleTip(titleInput);
           dirty = false;
           window.NoteChat?.onNoteChange?.(null);
         }
@@ -699,6 +745,7 @@ Views.notes = {
       if (!n) return;
       edEl.innerHTML = n.content || '';
       tEl.value = n.title || '';
+      syncTitleTip(tEl); tEl.scrollLeft = 0;
       const stored = getReadPos(id);
       edEl.scrollTop = stored;
       read.top = stored;
@@ -733,6 +780,7 @@ Views.notes = {
       if (item) {
         const mark = item.querySelector('.note-pin-mark')?.outerHTML || '';
         item.innerHTML = mark + U.esc(titleInput.value.trim() || '未标题');
+        syncTitleTip(item);
       }
     };
     const debouncedSave = U.debounce(saveDraft, 600);
@@ -794,6 +842,7 @@ Views.notes = {
     const restoreSnap = s => {
       editor.innerHTML = s.html;
       titleInput.value = s.title;
+      syncTitleTip(titleInput);
       lastSnap = s;
       Ktx.renderMath(editor);
       afterEdit();
@@ -1067,6 +1116,7 @@ Views.notes = {
             if (dirty) createVersion('auto');
             editor.innerHTML = Sanitize.html(v.content || '');
             titleInput.value = v.title || '';
+            syncTitleTip(titleInput);
             syncSnap();
             Ktx.renderMath(editor);
             afterEdit();
@@ -1129,6 +1179,7 @@ Views.notes = {
     document.addEventListener('keydown', onSaveKey);
     this._cleanup = () => {
       if (autoTimer) clearInterval(autoTimer);
+      stopTitleMarquee();
       document.removeEventListener('keydown', onSaveKey);
       document.removeEventListener('click', onDocClick);
       closeMore();

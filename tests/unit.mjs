@@ -631,6 +631,21 @@ test('题库管理：完整内容可编辑、源文件保留、复用笔记工�
   assert.equal(parsed[0].answer, 'A');
 });
 
+test('背题模式：独立标签 / 答案直接展开 / 遮住自测 / 已背进度（源码契约）', () => {
+  const src = readFileSync(path.join(ROOT, 'js/views/quiz.js'), 'utf8');
+  for (const s of ['data-name="recite"', 'id="panel-recite"', 'renderRecite(', 'id="rc-toggle"', 'id="rc-mark"', 'id="rc-unseen"', 'zhixue.recite.marks']) {
+    assert.ok(src.includes(s), `背题模式缺少 ${s}`);
+  }
+  assert.ok(src.includes('参考答案与解析'), '背题应直接展示答案与解析');
+  assert.ok(src.includes('if (st.tab !== \'recite\') return;'), '切题快捷键应仅在背题页生效');
+  const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  for (const sel of ['.recite-card.hide-answer .recite-answer', '.recite-options li.is-answer', '.note-title-input', '.note-item-title']) {
+    assert.ok(css.includes(sel), `样式缺少 ${sel}`);
+  }
+  const notes = readFileSync(path.join(ROOT, 'js/views/notes.js'), 'utf8');
+  assert.ok(notes.includes('bindScrollableTitle') && notes.includes("el.addEventListener('wheel'"), '笔记标题应支持滚轮横向滚动');
+});
+
 test('文件夹：三类内容目录树 CRUD、移动校验与删除保留内容', () => {
   const prev = { U: globalThis.U, Store: globalThis.Store, Icon: globalThis.Icon, UI: globalThis.UI };
   const db = { folders: [], notes: [], banks: [], cards: [] };
