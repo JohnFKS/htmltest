@@ -1490,3 +1490,38 @@ input[type="range"] { accent-color: var(--primary); width: 100%; }
   .q-meta .chip { font-size: 11px; }
   .tab { padding: 9px 10px; font-size: 13px; }
 }
+
+/* ---------- 手机端正文优先：把左右留白压到最小，正文占约 90% 屏宽 ---------- */
+@media (max-width: 700px) {
+  :root { --view-pad: 8px; }
+  .view { padding-left: 8px; padding-right: 8px; }
+  .card, .q-card { padding: 12px 10px; }
+  .record-card { padding: 10px; }
+  /* 笔记正文 */
+  .editor-area { padding: 12px 10px 28px; }
+  .note-editor-body > .editor-area { width: 100%; }
+  .note-toc { top: auto; bottom: 10px; right: 10px; width: min(300px, calc(100vw - 20px)); max-height: 52vh; }
+  .note-toc.collapsed { width: 38px; height: 38px; }
+  /* 刷题正文与作答区 */
+  .answer-body { padding: 10px 0; min-height: 0; }
+  .input, .select, .textarea { padding-left: 8px; padding-right: 8px; }
+  .answer-tabs { margin-left: -10px; margin-right: -10px; border-radius: 0; border-left: none; border-right: none; }
+  .answer-tabs-head .atab { padding-left: 14px; padding-right: 14px; }
+  /* 批注画布铺满卡片正文区 */
+  .annot-stage { padding: 4px; }
+  .annot-canvas-box { max-width: 100%; }
+  .annot-canvas-box canvas { width: 100% !important; height: auto !important; }
+  /* 帮助 / 设置正文 */
+  .help-doc { padding: 0; }
+  .settings-grid .card { padding: 12px 10px; }
+  .sticky-head { margin-left: -8px; margin-right: -8px; padding-left: 8px; padding-right: 8px; }
+}
+
+/* 更窄的手机（≤360px）：剩下几像素也留给正文 */
+@media (max-width: 360px) {
+  :root { --view-pad: 6px; }
+  .view { padding-left: 6px; padding-right: 6px; }
+  .card, .q-card { padding: 12px 8px; }
+  .editor-area { padding: 12px 8px 28px; }
+  .sticky-head { margin-left: -6px; margin-right: -6px; padding-left: 6px; padding-right: 6px; }
+}

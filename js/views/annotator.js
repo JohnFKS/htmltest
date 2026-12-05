@@ -232,7 +232,9 @@ Views.annotator = {
     };
     const fitZoom = () => {
       if (!this.imgEl) return;
-      const availW = Math.max(120, stage.clientWidth - 32), availH = Math.max(120, stage.clientHeight - 32);
+      // 手机端舞台只留 4px 内边距，可用宽度不要再扣 32px，让底图尽量铺满正文区
+      const pad = innerWidth <= 700 ? 8 : 32;
+      const availW = Math.max(120, stage.clientWidth - pad), availH = Math.max(120, stage.clientHeight - pad);
       zoom = Math.min(1, availW / this.imgEl.naturalWidth, availH / this.imgEl.naturalHeight);
       fitMode = true;
       applyZoom();

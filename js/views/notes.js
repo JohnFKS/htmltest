@@ -464,7 +464,9 @@ Views.notes = {
     };
     const read = { top: 0, locked: false };
     let tocTargets = [], tocActive = -1, keyTargets = [], keyActive = -1, tocCollapsed = false;
-    try { tocCollapsed = localStorage.getItem(TOC_KEY) === '1'; } catch (e) { /* 隐私模式忽略 */ }
+    // 手机上目录默认收起成角标，避免悬浮面板占住半屏正文；需要时再用「⋯ 操作 → 目录」展开
+    try { tocCollapsed = innerWidth <= 700 ? true : localStorage.getItem(TOC_KEY) === '1'; }
+    catch (e) { tocCollapsed = innerWidth <= 700; }
 
     const persistScroll = U.debounce(top => {
       if (this.currentId && !read.locked) setReadPos(this.currentId, top);

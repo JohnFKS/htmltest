@@ -689,6 +689,14 @@ test('手机适配：各页面通用窄屏规则与触屏操作（源码契约�
   const review = readFileSync(path.join(ROOT, 'js/views/review.js'), 'utf8');
   const quiz = readFileSync(path.join(ROOT, 'js/views/quiz.js'), 'utf8');
   assert.ok(review.includes('rv-list-row') && quiz.includes('mq-row'), '卡片/题目行应有窄屏换行 class');
+  assert.ok(css.includes(':root { --view-pad: 8px; }'), '手机端视图留白应压缩到 8px');
+  assert.ok(css.includes('.card, .q-card { padding: 12px 10px; }'), '卡片内边距应压缩到 10px');
+  assert.ok(css.includes('.answer-body { padding: 10px 0; min-height: 0; }'), '作答区不应再额外吃掉左右宽度');
+  assert.ok(css.includes('.annot-stage { padding: 4px; }'), '批注舞台内边距应压缩');
+  const annot = readFileSync(path.join(ROOT, 'js/views/annotator.js'), 'utf8');
+  assert.ok(annot.includes('innerWidth <= 700 ? 8 : 32'), '批注适应窗口在手机上应按小留白计算');
+  const noteSrc = readFileSync(path.join(ROOT, 'js/views/notes.js'), 'utf8');
+  assert.ok(noteSrc.includes('tocCollapsed = innerWidth <= 700 ? true'), '手机端目录应默认收起，不遮挡正文');
 });
 
 test('文件夹：三类内容目录树 CRUD、移动校验与删除保留内容', () => {
