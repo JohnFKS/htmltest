@@ -1531,7 +1531,7 @@ Views.quiz = {
     let m;
     const renderList = () => {
       m.bodyEl.querySelector('#mq-list').innerHTML = bank.questions.map((q, i) => `
-        <div style="display:flex;gap:8px;align-items:center;padding:7px 4px;border-bottom:1px dashed var(--line)">
+        <div class="mq-row" style="display:flex;gap:8px;align-items:center;padding:7px 4px;border-bottom:1px dashed var(--line)">
           <span class="chip">${U.esc(q.number || i + 1)}</span>
           <span class="chip chip-tag">${QUIZ_TYPE_LABELS[inferQuestionType(q)]}</span>
           <span class="small" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${U.esc(U.stripHtml(q.stem).slice(0, 52))}</span>

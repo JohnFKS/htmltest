@@ -81,7 +81,7 @@ Views.review = {
     el.querySelector('#rv-add').onclick = () => this.editCard(null, el);
     const listEl = el.querySelector('#rv-list');
     listEl.innerHTML = cards.map(c => `
-      <div class="record-card" style="display:flex;gap:8px;align-items:center">
+      <div class="record-card rv-list-row" style="display:flex;gap:8px;align-items:center">
         <span class="chip ${Srs.isDue(c) ? 'chip-wrong' : 'chip-good'}">${Srs.dueLabel(c)}</span>
         <span class="small" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${U.esc(U.stripHtml(c.front).slice(0, 50))}</span>
         ${this.folderId ? '' : (c.folderId ? `<span class="chip chip-tag" title="${U.esc(Folders.pathOf(c.folderId))}">${Icon.svg('folder', 11)} ${U.esc(Folders.nameOf(c.folderId))}</span>` : '')}

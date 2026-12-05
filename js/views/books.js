@@ -139,7 +139,7 @@ Views.books = {
         ${s.analysis ? `<div class="q-analysis rich"><b>解析：</b>${Sanitize.html(MD.toHtml(s.analysis))}</div>` : ''}
         ${entry.myAnswer?.text || entry.myAnswer?.imageUrl ? `<div class="section-title">我的作答</div>
           ${entry.myAnswer.text ? `<div class="rich">${Sanitize.html(MD.toHtml(entry.myAnswer.text))}</div>` : ''}
-          ${entry.myAnswer.imageUrl ? `<img src="${entry.myAnswer.imageUrl}" style="max-height:200px;border-radius:8px">` : ''}` : ''}
+          ${entry.myAnswer.imageUrl ? `<img class="entry-img" src="${entry.myAnswer.imageUrl}" style="max-height:200px;border-radius:8px">` : ''}` : ''}
         ${entry.aiGrade ? `<div class="section-title">AI 批改</div><div class="ai-report">${entry.aiGrade.html}</div>` : ''}
         ${entry.essence ? `<div class="section-title">本质思路 + AI 评价</div><div class="ai-report">${entry.essence.html}</div>` : ''}`,
       actions: [{ label: '关闭' }],

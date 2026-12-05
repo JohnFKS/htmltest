@@ -1213,8 +1213,8 @@ Views.notes = {
       const tocHtml = entries.length
         ? `<details class="export-toc" open><summary>目录（${entries.length}）</summary><nav>${this.outlineNavHtml(entries)}</nav></details>`
         : '';
-      const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${U.esc(n.title)}</title>
-<style>html{scroll-behavior:smooth}body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.7;color:#26231d}
+      const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${U.esc(n.title)}</title>
+<style>html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.7;color:#26231d}
 h1{border-bottom:2px solid #e6e1d3;padding-bottom:8px}h1,h2,h3{scroll-margin-top:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:6px 12px}
 blockquote{border-left:3px solid #ccc;margin:10px 0;padding:8px 16px;color:#555;background:#f9f8f4}pre{background:#2a2721;color:#eee;padding:12px 16px;border-radius:8px;overflow-x:auto}
 code{font-family:Consolas,monospace;background:#f4f2ec;padding:1px 5px;border-radius:4px}pre code{background:none;padding:0}img{max-width:100%;border-radius:8px}
@@ -1229,7 +1229,7 @@ hr{border:none;border-top:1px solid #e6e1d3;margin:18px 0}
 .export-toc summary{color:#2d6a4f;font-weight:700}.export-toc nav{display:flex;flex-direction:column;margin-top:6px;padding-top:6px;border-top:1px solid #e6e1d3}
 .export-toc nav a{display:block;padding:3px 6px;border-radius:5px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#5c564a}
 .export-toc nav a:hover{background:#e7f0eb;color:#2d6a4f}.export-toc .toc-lv2{padding-left:16px}.export-toc .toc-lv3{padding-left:28px;font-size:12.5px}
-@media(max-width:760px){.export-toc{position:static;width:auto;margin:0 0 18px}}</style></head>
+@media(max-width:760px){body{margin:16px auto;padding:0 14px;font-size:15px}.export-toc{position:static;width:auto;max-height:50vh;margin:0 0 18px}table{display:block;overflow-x:auto}.export-toc nav a{white-space:normal}}</style></head>
 <body>${tocHtml}<h1>${U.esc(n.title)}</h1>${anchored.html}</body></html>`;
       U.download(`${n.title || '笔记'}.html`, html, 'text/html');
     };
@@ -1249,12 +1249,12 @@ hr{border:none;border-top:1px solid #e6e1d3;margin:18px 0}
         const nav = notes.map((n, i) => `<a href="#note-${i}">${U.esc(n.title || '未命名笔记')}</a>`).join('');
         const sections = notes.map((n, i) =>
           `<section id="note-${i}"><h1>${U.esc(n.title || '未命名笔记')}</h1>${Sanitize.html(n.content || '')}</section>`).join('<hr>');
-        const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>全部笔记（${notes.length} 篇）</title>
-<style>body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;max-width:820px;margin:32px auto;padding:0 24px;line-height:1.7;color:#26231d}
+        const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>全部笔记（${notes.length} 篇）</title>
+<style>html{-webkit-text-size-adjust:100%}body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;max-width:820px;margin:32px auto;padding:0 24px;line-height:1.7;color:#26231d}
 nav{position:fixed;right:16px;top:16px;max-height:80vh;overflow:auto;background:#fffef9;border:1px solid #e6e1d3;border-radius:8px;padding:8px 12px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
 nav a{display:block;padding:3px 6px;color:#2d6a4f;text-decoration:none;white-space:nowrap}h1{scroll-margin-top:16px;border-bottom:2px solid #e6e1d3;padding-bottom:8px}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:6px 12px}pre{background:#2a2721;color:#eee;padding:12px;border-radius:8px;overflow-x:auto}img{max-width:100%}
-@media(max-width:760px){nav{position:static;max-height:none;margin-bottom:24px}}</style></head>
+@media(max-width:760px){body{margin:16px auto;padding:0 14px;font-size:15px}nav{position:static;max-height:50vh;margin-bottom:24px}nav a{white-space:normal}table{display:block;overflow-x:auto}}</style></head>
 <body><nav><b>目录（${notes.length}）</b>${nav}</nav>${sections}</body></html>`;
         U.download(`全部笔记-${day}.html`, html, 'text/html');
       }

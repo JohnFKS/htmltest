@@ -1374,3 +1374,119 @@ input[type="range"] { accent-color: var(--primary); width: 100%; }
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
   .settings-two-col { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ============================================================
+   移动端 / 触屏适配（追加在末尾，窄屏覆盖上面的桌面布局）
+   ============================================================ */
+
+/* 触屏没有 hover：把原来悬浮才出现的操作常态显示，并放大点击区域 */
+@media (hover: none) {
+  .note-item .note-del, .note-item .note-pin, .note-item .note-move {
+    opacity: 1; min-width: 32px; min-height: 32px; padding: 4px 7px; font-size: 12px;
+  }
+  .folder-ops { display: inline-flex; }
+  .folder-ops button { width: 32px; height: 32px; }
+  .note-read-chip { opacity: 1; }
+  .chip-x { min-width: 20px; min-height: 20px; }
+}
+
+@media (max-width: 700px) {
+  html { -webkit-text-size-adjust: 100%; }
+  /* iOS 聚焦输入框时不自动放大页面 */
+  input, select, textarea, .input, .select, .textarea { font-size: 16px; }
+  .btn { min-height: 40px; padding: 8px 12px; }
+  .btn-sm { min-height: 36px; padding: 6px 10px; font-size: 13px; }
+  .btn-xs { min-height: 30px; }
+  .card { padding: 14px; }
+  .page-title { font-size: 19px; }
+  .form-row { flex-direction: column; gap: 10px; }
+  .form-row > * { width: 100%; min-width: 0; }
+
+  /* 顶栏：入口完整保留，导航可横向滑动 */
+  .topbar { padding: 8px 12px; }
+  .brand { font-size: 15px; }
+  .nav { scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { padding: 8px 11px; font-size: 13.5px; }
+
+  /* 页签横向滑动，后面的页签不再被 body 的 overflow-x:clip 裁掉 */
+  .tabs, .answer-tabs-head, .book-tabs {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .tabs::-webkit-scrollbar, .answer-tabs-head::-webkit-scrollbar, .book-tabs::-webkit-scrollbar { display: none; }
+  .tab, .answer-tabs-head .atab, .book-tab { flex: 0 0 auto; padding: 9px 13px; }
+
+  /* 弹窗：全宽限高，底部按钮换行，触屏上禁用拖拽缩放手柄 */
+  .modal-mask { padding: 10px; }
+  .modal { width: 100% !important; max-width: 100% !important; max-height: calc(100dvh - 20px); }
+  .modal-resize-grip { display: none; }
+  .modal-head, .modal-body, .modal-foot { padding-left: 14px; padding-right: 14px; }
+  .modal-foot { flex-wrap: wrap; justify-content: stretch; }
+  .modal-foot .btn { flex: 1 1 45%; justify-content: center; }
+  .modal .sim-table, .modal table { display: block; overflow-x: auto; max-width: 100%; }
+
+  /* 浮层限宽，靠右弹出时不会跑出屏幕 */
+  .ctx-menu, .ctx-menu.has-format, .chat-at-menu, .chat-selection-bar { max-width: calc(100vw - 16px); }
+  .chat-selection-bar { flex-wrap: wrap; gap: 6px; }
+  .chat-head-ops { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .chat-drawer.show-history .chat-rail { width: 116px; }
+  .chat-resizer { display: none; } /* 抽屉已全屏，拖拽改宽在手机上无意义 */
+
+  /* 提示置底通栏，不遮顶部操作区 */
+  .toast-wrap { top: auto; bottom: 12px; left: 12px; right: 12px; align-items: stretch; }
+  body.chat-open .toast-wrap { right: 12px; }
+  .toast { max-width: 100%; }
+
+  /* 仪表盘 / 复习卡片 */
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .stat-card { padding: 12px 8px; }
+  .stat-num { font-size: 22px; }
+  .score-bar { max-width: 100%; }
+  .rv-list-row, .mq-row { flex-wrap: wrap; }
+  .review-card { font-size: 15px; padding: 14px; min-height: 140px; }
+
+  /* 笔记：列表与正文改为上下堆叠，标题/工具栏在窄屏依然可用 */
+  .notes-layout, .annot-main { height: calc(100dvh - var(--topbar-h) - var(--view-pad) * 2); }
+  .notes-list { max-height: 180px; }
+  .note-title-input { min-width: 0; padding: 7px 8px; }
+  .note-item-title { padding-right: 100px; }
+  .tb-btn { min-width: 32px; min-height: 34px; }
+  .note-editor-head { gap: 6px; }
+  .note-tool-toggle, .note-quick-action { padding: 4px 7px; font-size: 12px; }
+  .note-menu { max-width: calc(100vw - 24px); }
+  .note-toc { width: min(200px, 66vw); right: 8px; top: 8px; max-height: 46vh; }
+  .ai-annotation-card { max-width: calc(100vw - 28px); }
+
+  /* 刷题：选项/题号/侧栏加大点击区 */
+  .q-card { padding: 14px; }
+  .q-meta { gap: 6px; }
+  .q-meta .chip { font-size: 11.5px; padding: 2px 7px; }
+  .q-stem { font-size: 15px; line-height: 1.7; }
+  .opt-btn { min-height: 42px; padding: 9px 10px; }
+  .quiz-nav-item { padding: 10px 14px; }
+  .quiz-side .card, .bank-manage-list { padding: 10px; }
+  .bank-manage-head { gap: 6px; }
+  .import-preview { max-height: 50vh; }
+  .scratchpad .textarea, #ex-scratch { min-height: 80px; }
+
+  /* 三本 / 模板 / 设置 / 帮助 */
+  .entry-img, .book-entry img, .record-card img { max-width: 100%; height: auto; }
+  .sim-table { font-size: 12.5px; }
+  .settings-grid .form-row > * { flex: 1 1 100%; }
+  .help-doc pre, .ai-report pre, .rich pre { white-space: pre-wrap; word-break: break-word; }
+  .help-doc table, .sim-table { display: block; overflow-x: auto; max-width: 100%; }
+  .prompt-head { flex-wrap: wrap; }
+}
+
+@media (max-width: 420px) {
+  .stat-label { font-size: 12px; }
+  .nav a { padding: 7px 9px; }
+  .modal-foot .btn { flex: 1 1 100%; }
+}
+
+@media (max-width: 360px) {
+  .settings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-grid { grid-template-columns: minmax(0, 1fr); }
+  .q-meta .chip { font-size: 11px; }
+  .tab { padding: 9px 10px; font-size: 13px; }
+}

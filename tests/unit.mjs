@@ -668,6 +668,29 @@ test('练习 / 背题：做题与编辑模式切换、复用笔记富文本工�
   }
 });
 
+test('手机适配：各页面通用窄屏规则与触屏操作（源码契约）', () => {
+  const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  for (const s of [
+    '@media (hover: none)',
+    '.note-item .note-del, .note-item .note-pin, .note-item .note-move',
+    '.folder-ops { display: inline-flex; }',
+    '@media (max-width: 700px)',
+    '.tabs, .answer-tabs-head, .book-tabs',
+    '.modal { width: 100% !important; max-width: 100% !important',
+    'input, select, textarea, .input, .select, .textarea { font-size: 16px; }',
+    '@media (max-width: 420px)', '@media (max-width: 360px)',
+  ]) {
+    assert.ok(css.includes(s), `移动端样式缺少 ${s}`);
+  }
+  const index = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(index.includes('name="viewport"'), '应用壳应有 viewport meta');
+  const notes = readFileSync(path.join(ROOT, 'js/views/notes.js'), 'utf8');
+  assert.ok(notes.includes('meta name="viewport" content="width=device-width'), '导出的 HTML 也应在手机上正确缩放');
+  const review = readFileSync(path.join(ROOT, 'js/views/review.js'), 'utf8');
+  const quiz = readFileSync(path.join(ROOT, 'js/views/quiz.js'), 'utf8');
+  assert.ok(review.includes('rv-list-row') && quiz.includes('mq-row'), '卡片/题目行应有窄屏换行 class');
+});
+
 test('文件夹：三类内容目录树 CRUD、移动校验与删除保留内容', () => {
   const prev = { U: globalThis.U, Store: globalThis.Store, Icon: globalThis.Icon, UI: globalThis.UI };
   const db = { folders: [], notes: [], banks: [], cards: [] };
